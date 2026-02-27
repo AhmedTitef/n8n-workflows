@@ -1,0 +1,2156 @@
+{
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Telegram Master Controller\n\n**Commands:**\n- Send photos → Stored in staging folder\n- `train lora [name]` → Train LoRA with a name\n- `animate video [motion]` → Shows car selection menu\n- `my cars` / `list` → List all trained cars\n- `delete lora [name]` → Remove a trained car\n- `generate image [prompt]` → Calls Flux workflow\n- `status` → Check all trained cars\n- `help` → Shows commands\n- `clear photos` → Clears staged photos\n- `cancel` → Cancel current operation\n\n**Multi-LoRA System:**\nUsers can train multiple car models!\nEach LoRA is stored with a display name.\nWhen animating, users pick which car to use.\n\n**Setup:**\n1. Create a Google Drive folder for staging photos\n2. Copy the folder ID to 'Set Config' node\n3. Deploy & activate the sub-workflows\n4. Copy their webhook URLs to 'Set Config' node",
+        "height": 480,
+        "width": 420,
+        "color": 4
+      },
+      "id": "40d51d06-0d82-4a86-b663-5f575fef45bb",
+      "name": "Workflow Info",
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        7408,
+        9792
+      ],
+      "typeVersion": 1
+    },
+    {
+      "parameters": {
+        "updates": [
+          "message"
+        ],
+        "additionalFields": {}
+      },
+      "id": "f9499d67-510e-4e6a-92ed-3b0c2a9c360d",
+      "name": "Telegram Trigger",
+      "type": "n8n-nodes-base.telegramTrigger",
+      "position": [
+        7872,
+        11584
+      ],
+      "webhookId": "master-controller-telegram",
+      "typeVersion": 1.2,
+      "credentials": {
+        "telegramApi": {
+          "id": "KaKxD7TG9aN3fuUI",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "lora-training-callback",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "65046527-c296-42fb-b849-3c21ba1d2d6f",
+      "name": "LoRA Training Callback Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "position": [
+        7872,
+        10160
+      ],
+      "webhookId": "lora-training-callback",
+      "typeVersion": 2
+    },
+    {
+      "parameters": {
+        "jsCode": "// Process LoRA training callback - prepare data for Google Drive storage\nconst rawInput = $input.first().json;\nconst body = rawInput.body || rawInput;\n\nconst chatId = String(body.chatId || body.chat_id);\nconst loraUrl = body.loraUrl || body.lora_url;\nconst triggerWord = body.triggerWord || body.trigger_word || 'mycar';\nconst displayName = body.displayName || body.display_name || 'My Car';\nconst normalizedName = body.normalizedName || body.normalized_name || 'my_car';\nconst success = body.success !== false;\nconst error = body.error || null;\n\nif (success && loraUrl) {\n  return [{\n    json: {\n      action: 'store',\n      success: true,\n      chatId,\n      loraUrl,\n      triggerWord,\n      displayName,\n      normalizedName,\n      trainedAt: new Date().toISOString()\n    }\n  }];\n} else {\n  return [{\n    json: {\n      action: 'none',\n      success: false,\n      chatId,\n      error: error || 'Training failed',\n      message: 'Failed to store LoRA'\n    }\n  }];\n}"
+      },
+      "id": "9ca91a2c-542a-439b-83b6-425cc22b59ed",
+      "name": "Process LoRA Callback",
+      "type": "n8n-nodes-base.code",
+      "position": [
+        8096,
+        10160
+      ],
+      "typeVersion": 2
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ success: $json.success, message: $json.message }) }}",
+        "options": {}
+      },
+      "id": "01423f1d-153e-4e20-a527-20cb082646ca",
+      "name": "Respond to Callback",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "position": [
+        10784,
+        10000
+      ],
+      "typeVersion": 1.1
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Process LoRA Callback').first().json.chatId }}",
+        "text": "={{ $('Process LoRA Callback').first().json.success ? '✅ **LoRA Stored Successfully!**\\n\\n🚗 **' + $('Process LoRA Callback').first().json.displayName + '**\\n🎯 Trigger: `' + $('Process LoRA Callback').first().json.triggerWord + '`\\n\\nYou can now use `animate video` to create videos!' : '❌ Failed to store LoRA: ' + ($('Process LoRA Callback').first().json.error || 'Unknown error') }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "Markdown"
+        }
+      },
+      "id": "9b824e8c-24a7-4259-b320-862f694f1442",
+      "name": "Notify LoRA Stored via Telegram",
+      "type": "n8n-nodes-base.telegram",
+      "position": [
+        10784,
+        10208
+      ],
+      "typeVersion": 1.2,
+      "webhookId": "8d5cf60a-4115-4d98-b2c7-ce63b4bafd23",
+      "credentials": {
+        "telegramApi": {
+          "id": "KaKxD7TG9aN3fuUI",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "version": 2,
+            "caseSensitive": true,
+            "typeValidation": "loose"
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "action-store",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              },
+              "leftValue": "={{ $json.action }}",
+              "rightValue": "store"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "2c442a1e-b6fc-4451-9506-f14b8d3821a3",
+      "name": "Should Store?",
+      "type": "n8n-nodes-base.if",
+      "position": [
+        8320,
+        10160
+      ],
+      "typeVersion": 2.2
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "1Sf6dnsVZF2cocirmQTevErOEGLkzcFER2IxjjQLuQg0"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "loras_sheet_template"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "chatId": "={{ $('Process LoRA Callback').first().json.chatId }}",
+            "normalizedName": "={{ $('Process LoRA Callback').first().json.normalizedName }}",
+            "displayName": "={{ $('Process LoRA Callback').first().json.displayName }}",
+            "loraUrl": "={{ $('Process LoRA Callback').first().json.loraUrl }}",
+            "triggerWord": "={{ $('Process LoRA Callback').first().json.triggerWord }}",
+            "trainedAt": "={{ $('Process LoRA Callback').first().json.trainedAt }}"
+          },
+          "schema": [
+            {"id": "chatId", "displayName": "chatId", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": true},
+            {"id": "normalizedName", "displayName": "normalizedName", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": true},
+            {"id": "displayName", "displayName": "displayName", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": true},
+            {"id": "loraUrl", "displayName": "loraUrl", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": true},
+            {"id": "triggerWord", "displayName": "triggerWord", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": true},
+            {"id": "trainedAt", "displayName": "trainedAt", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": true}
+          ]
+        },
+        "options": {}
+      },
+      "id": "6a51c876-c1e7-4010-b22f-0db1ec6a6835",
+      "name": "Save LoRA to Sheet",
+      "type": "n8n-nodes-base.googleSheets",
+      "position": [
+        8544,
+        9920
+      ],
+      "typeVersion": 4.5,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "JV3KaCeidApffn3B",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Prepare success response for callback\nconst callbackData = $('Process LoRA Callback').first().json;\n\nreturn [{\n  json: {\n    success: true,\n    chatId: callbackData.chatId,\n    displayName: callbackData.displayName,\n    triggerWord: callbackData.triggerWord,\n    message: `LoRA stored: ${callbackData.displayName}`\n  }\n}];"
+      },
+      "id": "7268edb9-f21a-46cb-bcff-155a12adb0d0",
+      "name": "Prepare Success Response",
+      "type": "n8n-nodes-base.code",
+      "position": [
+        8768,
+        9920
+      ],
+      "typeVersion": 2
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "flux-webhook",
+              "name": "FLUX_LORA_WEBHOOK",
+              "type": "string",
+              "value": "https://titef.app.n8n.cloud/webhook/flux-lora-webhook"
+            },
+            {
+              "id": "kling-webhook",
+              "name": "KLING_VIDEO_WEBHOOK",
+              "type": "string",
+              "value": "https://titef.app.n8n.cloud/webhook/kling-video-webhook"
+            },
+            {
+              "id": "staging-folder",
+              "name": "STAGING_FOLDER_ID",
+              "type": "string",
+              "value": "1f6n38DEqWs3oNIxzYplwU6ZZjR4ZbU2i"
+            },
+            {
+              "id": "lora-sheet-id",
+              "name": "LORA_SHEET_ID",
+              "type": "string",
+              "value": "1Sf6dnsVZF2cocirmQTevErOEGLkzcFER2IxjjQLuQg0"
+            },
+            {
+              "id": "bot-token",
+              "name": "BOT_TOKEN",
+              "type": "string",
+              "value": "8338495418:AAF0OAEsSE4iRd04rgUhUuSRiKGeIQa4CRE"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "id": "25394c3d-0d93-428a-88d2-169ef6b774ea",
+      "name": "Set Config",
+      "type": "n8n-nodes-base.set",
+      "position": [
+        8096,
+        11584
+      ],
+      "notesInFlow": true,
+      "typeVersion": 3.4,
+      "notes": "Configure webhooks, folder ID, and bot token"
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "1Sf6dnsVZF2cocirmQTevErOEGLkzcFER2IxjjQLuQg0"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "loras_sheet_template"
+        },
+        "options": {}
+      },
+      "id": "e0d5a10c-7d40-4d74-bd3a-67df8c2141fc",
+      "name": "Read LoRAs from Sheet",
+      "type": "n8n-nodes-base.googleSheets",
+      "position": [
+        8320,
+        11584
+      ],
+      "typeVersion": 4.5,
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "JV3KaCeidApffn3B",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Transform Google Sheets rows into loraData format for Parse Telegram Message\nconst configData = $('Set Config').first().json;\nconst sheetRows = $input.all();\n\n// Build loraData object: { chatId: { normalizedName: { displayName, loraUrl, triggerWord, trainedAt } } }\nconst loraData = {};\n\n// Also build pendingStates object from rows that have pendingType field\nconst pendingStates = {};\n\nfor (const row of sheetRows) {\n  const data = row.json;\n  \n  // Skip empty rows or header row\n  if (!data.chatId || data.chatId === 'chatId') continue;\n  \n  const chatId = String(data.chatId);\n  \n  // Check if this is a pending state row (has pendingType) or a LoRA row\n  if (data.pendingType) {\n    // This is a pending state - check if expired (10 minutes)\n    const timestamp = data.pendingTimestamp ? new Date(data.pendingTimestamp).getTime() : 0;\n    const TEN_MINUTES = 10 * 60 * 1000;\n    if (Date.now() - timestamp < TEN_MINUTES) {\n      pendingStates[chatId] = {\n        type: data.pendingType,\n        motionPrompt: data.motionPrompt || '',\n        imageUrl: data.imageUrl || '',\n        telegramFileId: data.telegramFileId || null,\n        timestamp: data.pendingTimestamp\n      };\n    }\n  } else if (data.normalizedName) {\n    // This is a LoRA row\n    if (!loraData[chatId]) {\n      loraData[chatId] = {};\n    }\n    \n    loraData[chatId][data.normalizedName] = {\n      displayName: data.displayName,\n      loraUrl: data.loraUrl,\n      triggerWord: data.triggerWord,\n      trainedAt: data.trainedAt\n    };\n  }\n}\n\nreturn [{\n  json: {\n    ...configData,\n    loraData,\n    pendingStates\n  }\n}];"
+      },
+      "id": "4f61dcfa-9d97-4931-b3a0-75f11df6ea69",
+      "name": "Transform Sheet to LoRA Data",
+      "type": "n8n-nodes-base.code",
+      "position": [
+        8544,
+        11584
+      ],
+      "typeVersion": 2
+    },
+    {
+      "parameters": {
+        "jsCode": "// Parse incoming Telegram message and determine command type\nconst message = $input.first().json.message || {};\nconst text = (message.text || message.caption || '').trim();\nconst textLower = text.toLowerCase();\nconst chatId = String(message.chat?.id || message.from?.id);\nconst photos = message.photo || [];\n\n// Config from previous node\nconst config = {\n  FLUX_LORA_WEBHOOK: $input.first().json.FLUX_LORA_WEBHOOK,\n  KLING_VIDEO_WEBHOOK: $input.first().json.KLING_VIDEO_WEBHOOK,\n  STAGING_FOLDER_ID: $input.first().json.STAGING_FOLDER_ID,\n  BOT_TOKEN: $input.first().json.BOT_TOKEN\n};\n\n// Helper function to normalize LoRA names for storage keys\nfunction normalizeLoraName(input) {\n  return input\n    .toLowerCase()\n    .trim()\n    .replace(/[^a-z0-9]+/g, '_')\n    .replace(/^_+|_+$/g, '');\n}\n\n// Get LoRA data from Google Drive (passed from Load User LoRAs node)\nlet allLoraData = {};\ntry {\n  const loraInput = $input.first().json.loraData;\n  if (loraInput) {\n    allLoraData = loraInput;\n  }\n} catch (e) {\n  allLoraData = {};\n}\n\n// Get user's LoRAs for this chatId\nconst userLoras = allLoraData[chatId] || {};\nconst loraCount = Object.keys(userLoras).length;\nconst loraList = Object.entries(userLoras).map(([key, data], index) => ({\n  index: index + 1,\n  key,\n  displayName: data.displayName,\n  loraUrl: data.loraUrl,\n  triggerWord: data.triggerWord,\n  trainedAt: data.trainedAt\n}));\n\n// Get pending states from Google Sheets data (passed from Transform Sheet node)\nlet allPendingStates = {};\ntry {\n  const pendingInput = $input.first().json.pendingStates;\n  if (pendingInput) {\n    allPendingStates = pendingInput;\n  }\n} catch (e) {\n  allPendingStates = {};\n}\n\n// Get user's pending selection from Google Sheets\nconst activePendingSelection = allPendingStates[chatId] || null;\nconst activePendingTraining = null; // We'll handle training state separately if needed\n\n// Determine command type\nlet commandType = 'unknown';\nlet prompt = '';\nlet motionPrompt = '';\nlet imageUrl = '';\nlet loraName = '';\nlet loraNameNormalized = '';\nlet selectedLoraIndex = null;\nlet selectedLora = null;\n\n// Check if user is responding to a pending selection (number input)\nconst numericMatch = textLower.match(/^(\\d+)$/);\n\nif (numericMatch && activePendingSelection) {\n  const num = parseInt(numericMatch[1], 10);\n  selectedLoraIndex = num;\n  if (num === 0) {\n    commandType = 'select_lora';\n    selectedLora = null;\n  } else if (num >= 1 && num <= loraList.length) {\n    commandType = 'select_lora';\n    selectedLora = loraList[num - 1];\n  } else {\n    commandType = 'invalid_selection';\n  }\n}\nelse if (activePendingTraining && activePendingTraining.awaitingName && !textLower.startsWith('train') && !textLower.startsWith('cancel')) {\n  commandType = 'provide_lora_name';\n  loraName = text;\n  loraNameNormalized = normalizeLoraName(text);\n}\nelse if (photos.length > 0 && !textLower.includes('generate') && !textLower.includes('animate')) {\n  commandType = 'upload_photo';\n}\nelse if (textLower.startsWith('delete lora') || textLower.startsWith('delete_lora') || textLower.startsWith('remove lora')) {\n  commandType = 'delete_lora';\n  const deleteMatch = text.match(/(?:delete|remove)[_ ]?lora\\s+(.+)/i);\n  loraName = deleteMatch ? deleteMatch[1].trim() : '';\n  loraNameNormalized = normalizeLoraName(loraName);\n}\nelse if (textLower.includes('train lora') || textLower.includes('train_lora')) {\n  const trainMatch = text.match(/train[_ ]?lora\\s+(.+)/i);\n  if (trainMatch && trainMatch[1].trim()) {\n    commandType = 'train_lora_with_name';\n    loraName = trainMatch[1].trim();\n    loraNameNormalized = normalizeLoraName(loraName);\n  } else {\n    commandType = 'train_lora';\n  }\n}\nelse if (textLower === 'my cars' || textLower === 'mycars' || textLower === 'list' || textLower === 'list loras' || textLower === 'cars') {\n  commandType = 'list_loras';\n}\nelse if (textLower.includes('generate image') || textLower.includes('generate_image')) {\n  commandType = 'generate_image';\n  const promptMatch = text.match(/generate[_ ]?image\\s+(.+)/i);\n  prompt = promptMatch ? promptMatch[1].trim() : '';\n}\nelse if (textLower.includes('animate video') || textLower.includes('animate_video') || textLower === 'animate') {\n  commandType = 'animate_video';\n  const motionMatch = text.match(/animate[_ ]?(?:video)?\\s*(.+)/i);\n  motionPrompt = motionMatch ? motionMatch[1].trim() : '';\n  const urlMatch = text.match(/(https?:\\/\\/[^\\s]+\\.(jpg|jpeg|png|gif|webp))/i);\n  if (urlMatch) {\n    imageUrl = urlMatch[1];\n    motionPrompt = motionPrompt.replace(urlMatch[0], '').trim();\n  }\n}\nelse if (textLower === 'cancel') {\n  commandType = 'cancel';\n  // Note: pending state deletion will happen in the cancel handler node via Google Sheets\n}\nelse if (textLower.includes('clear photos') || textLower.includes('clear_photos') || textLower === 'clear') {\n  commandType = 'clear_photos';\n}\nelse if (textLower === 'help' || textLower === '/start' || textLower === '/help' || textLower === 'start') {\n  commandType = 'help';\n}\nelse if (textLower === 'lora status' || textLower === 'lora_status' || textLower === 'status') {\n  commandType = 'lora_status';\n}\n\nlet telegramFileId = null;\nif (photos.length > 0) {\n  telegramFileId = photos[photos.length - 1].file_id;\n}\n\nreturn [{\n  json: {\n    commandType,\n    chatId,\n    prompt,\n    motionPrompt,\n    imageUrl,\n    loraName,\n    loraNameNormalized,\n    selectedLoraIndex,\n    selectedLora,\n    photos,\n    photoCount: photos.length,\n    telegramFileId,\n    originalMessage: message,\n    originalText: text,\n    config,\n    userLoras,\n    loraList,\n    loraCount,\n    hasAnyLoras: loraCount > 0,\n    pendingSelection: activePendingSelection,\n    pendingTraining: activePendingTraining,\n    timestamp: new Date().toISOString()\n  }\n}];"
+      },
+      "id": "bcd91057-aed5-47db-a154-2271eda26645",
+      "name": "Parse Telegram Message",
+      "type": "n8n-nodes-base.code",
+      "position": [
+        9664,
+        11584
+      ],
+      "typeVersion": 2
+    },
+    {
+      "parameters": {
+        "dataType": "string",
+        "value1": "={{ $json.commandType }}",
+        "rules": {
+          "rules": [
+            {
+              "value2": "upload_photo"
+            },
+            {
+              "value2": "train_lora"
+            },
+            {
+              "value2": "train_lora_with_name"
+            },
+            {
+              "value2": "generate_image"
+            },
+            {
+              "value2": "animate_video"
+            },
+            {
+              "value2": "help"
+            },
+            {
+              "value2": "clear_photos"
+            },
+            {
+              "value2": "lora_status"
+            },
+            {
+              "value2": "list_loras"
+            },
+            {
+              "value2": "delete_lora"
+            },
+            {
+              "value2": "select_lora"
+            },
+            {
+              "value2": "provide_lora_name"
+            },
+            {
+              "value2": "invalid_selection"
+            },
+            {
+              "value2": "cancel"
+            }
+          ]
+        },
+        "fallbackOutput": 13
+      },
+      "id": "cea950f0-68df-4de9-9e21-e7b8ecaf9d5d",
+      "name": "Route Command",
+      "type": "n8n-nodes-base.switch",
+      "position": [
+        9888,
+        11392
+      ],
+      "typeVersion": 2
+    },
+    {
+      "parameters": {
+        "url": "=https://api.telegram.org/bot8338495418:AAF0OAEsSE4iRd04rgUhUuSRiKGeIQa4CRE/getFile?file_id={{ $json.telegramFileId }}",
+        "options": {}
+      },
+      "id": "1f315c54-c947-4fac-aaef-9a8cb43f650e",
+      "name": "Get File Path",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [
+        10112,
+        10432
+      ],
+      "typeVersion": 4.2
+    },
+    {
+      "parameters": {
+        "jsCode": "const input = $input.first().json;\nconst result = input.result || {};\nconst filePath = result.file_path || '';\nconst botToken = $('Parse Telegram Message').first().json.config.BOT_TOKEN;\nconst chatId = $('Parse Telegram Message').first().json.chatId;\nconst stagingFolderId = $('Parse Telegram Message').first().json.config.STAGING_FOLDER_ID;\n\nconst downloadUrl = `https://api.telegram.org/file/bot${botToken}/${filePath}`;\nconst fileName = `photo_${Date.now()}_${Math.random().toString(36).substr(2, 9)}.jpg`;\n\nreturn [{\n  json: {\n    downloadUrl,\n    fileName,\n    chatId,\n    stagingFolderId,\n    filePath\n  }\n}];"
+      },
+      "id": "2b4f1468-b2f8-4c97-b61a-d73d46dc8c94",
+      "name": "Prepare Download URL",
+      "type": "n8n-nodes-base.code",
+      "position": [
+        10336,
+        10432
+      ],
+      "typeVersion": 2
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.downloadUrl }}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file"
+            }
+          }
+        }
+      },
+      "id": "7f2d1f51-760d-4a1d-b5b3-adc686b9b3ca",
+      "name": "Download Photo",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [
+        10560,
+        10432
+      ],
+      "typeVersion": 4.2
+    },
+    {
+      "parameters": {
+        "name": "={{ $('Prepare Download URL').first().json.fileName }}",
+        "driveId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "My Drive"
+        },
+        "folderId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "1f6n38DEqWs3oNIxzYplwU6ZZjR4ZbU2i"
+        },
+        "options": {}
+      },
+      "id": "74a57f79-4749-4cc1-8cd3-d75b73cc22ad",
+      "name": "Upload to Staging",
+      "type": "n8n-nodes-base.googleDrive",
+      "position": [
+        10784,
+        10432
+      ],
+      "typeVersion": 3,
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "eX2NtkPNIgi0votl",
+          "name": "Google Drive account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Prepare Download URL').first().json.chatId }}",
+        "text": "📸 Photo saved! Send more photos or type `train lora` when ready.\n\nTip: Send 5-20 photos of your car from different angles for best results.",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "Markdown"
+        }
+      },
+      "id": "41a58302-b146-49a2-8d1a-495961eb81ed",
+      "name": "Confirm Photo Saved",
+      "type": "n8n-nodes-base.telegram",
+      "position": [
+        11008,
+        10432
+      ],
+      "typeVersion": 1.2,
+      "webhookId": "ac7db9b5-05ec-4e1d-8ba5-4cb0a061bc98",
+      "credentials": {
+        "telegramApi": {
+          "id": "KaKxD7TG9aN3fuUI",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "list",
+        "useQueryString": true,
+        "queryString": "='1f6n38DEqWs3oNIxzYplwU6ZZjR4ZbU2i' in parents",
+        "options": {}
+      },
+      "id": "bb7a3813-6387-45b9-83f1-f7be5505f669",
+      "name": "List Staged Photos",
+      "type": "n8n-nodes-base.googleDrive",
+      "position": [
+        10336,
+        11968
+      ],
+      "typeVersion": 2,
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "eX2NtkPNIgi0votl",
+          "name": "Google Drive account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\nconst chatId = $('Parse Telegram Message').first().json.chatId;\nconst config = $('Parse Telegram Message').first().json.config;\n\n// Get training name from static data (set by Handle Car Name Response)\nconst staticData = $getWorkflowStaticData('global');\nconst trainingNameKey = `training_name_${chatId}`;\nconst trainingName = staticData[trainingNameKey] || { displayName: 'My Car', normalizedName: 'my_car' };\n\n// Count files\nconst photoCount = items.length;\n\nif (photoCount < 5) {\n  return [{\n    json: {\n      error: true,\n      chatId,\n      message: `❌ Not enough photos! You have ${photoCount} photo(s) staged.\\n\\nPlease send at least 5 photos (max 20) before training.\\n\\nSend more photos now, or type \\`clear photos\\` to start over.`\n    }\n  }];\n}\n\nif (photoCount > 20) {\n  return [{\n    json: {\n      error: true,\n      chatId,\n      message: `❌ Too many photos! You have ${photoCount} photos staged.\\n\\nMaximum is 20 photos. Type \\`clear photos\\` to start over.`\n    }\n  }];\n}\n\n// Collect file IDs for passing to training workflow\nconst fileIds = items.map(item => item.json.id);\nconst fileNames = items.map(item => item.json.name);\n\nreturn [{\n  json: {\n    error: false,\n    chatId,\n    photoCount,\n    fileIds,\n    fileNames,\n    config,\n    stagingFolderId: config.STAGING_FOLDER_ID,\n    loraDisplayName: trainingName.displayName,\n    loraNormalizedName: trainingName.normalizedName\n  }\n}];"
+      },
+      "id": "8ac407fe-6c1b-47b3-9b0b-df2d489d49d9",
+      "name": "Check Photo Count",
+      "type": "n8n-nodes-base.code",
+      "position": [
+        10560,
+        11968
+      ],
+      "typeVersion": 2
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{ $json.error }}",
+              "value2": true
+            }
+          ]
+        }
+      },
+      "id": "47d092a7-11ef-48d1-ae30-36c212ff4e8b",
+      "name": "Enough Photos?",
+      "type": "n8n-nodes-base.if",
+      "position": [
+        10784,
+        11968
+      ],
+      "typeVersion": 1
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chatId }}",
+        "text": "={{ $json.message }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "Markdown"
+        }
+      },
+      "id": "646a6a5b-36cd-443e-a0ca-0a103ca446cb",
+      "name": "Send Photo Count Error",
+      "type": "n8n-nodes-base.telegram",
+      "position": [
+        11008,
+        11296
+      ],
+      "typeVersion": 1.2,
+      "webhookId": "8689baa6-bc43-425c-bde8-53fb235c44ff",
+      "credentials": {
+        "telegramApi": {
+          "id": "KaKxD7TG9aN3fuUI",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chatId }}",
+        "text": "=🚀 Starting LoRA training with {{ $json.photoCount }} photos!\n\n⏱️ This usually takes 5-15 minutes. I'll notify you when it's done.",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "Markdown"
+        }
+      },
+      "id": "028e1b66-8250-4b30-8539-665124eae9c4",
+      "name": "Send Training Started",
+      "type": "n8n-nodes-base.telegram",
+      "position": [
+        11008,
+        12064
+      ],
+      "typeVersion": 1.2,
+      "webhookId": "cfcf2b29-d759-4031-a6b2-26500256139c",
+      "credentials": {
+        "telegramApi": {
+          "id": "KaKxD7TG9aN3fuUI",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://titef.app.n8n.cloud/webhook/flux-lora-webhook",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"commandType\": \"train_lora\",\n  \"chatId\": \"{{ $('Check Photo Count').first().json.chatId }}\",\n  \"stagingFolderId\": \"1f6n38DEqWs3oNIxzYplwU6ZZjR4ZbU2i\",\n  \"photoCount\": {{ $('Check Photo Count').first().json.photoCount }},\n  \"loraDisplayName\": \"{{ $('Check Photo Count').first().json.loraDisplayName }}\",\n  \"loraNormalizedName\": \"{{ $('Check Photo Count').first().json.loraNormalizedName }}\"\n}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "201d5e7c-208a-4520-9cfd-f7fed8ddfb02",
+      "name": "Call Flux LoRA Workflow (Train)",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [
+        11232,
+        12064
+      ],
+      "typeVersion": 4.2,
+      "retryOnFail": true,
+      "maxTries": 2
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://titef.app.n8n.cloud/webhook/flux-lora-webhook",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"commandType\": \"generate_image\",\n  \"chatId\": \"{{ $('Handle LoRA Selection').first().json.chatId }}\",\n  \"prompt\": \"{{ $('Handle LoRA Selection').first().json.prompt || $('Handle LoRA Selection').first().json.motionPrompt }}\",\n  \"telegramFileId\": \"{{ $('Handle LoRA Selection').first().json.telegramFileId || '' }}\",\n  \"loraUrl\": \"{{ $('Handle LoRA Selection').first().json.loraUrl || '' }}\",\n  \"triggerWord\": \"{{ $('Handle LoRA Selection').first().json.triggerWord || '' }}\",\n  \"hasTrainedLora\": {{ $('Handle LoRA Selection').first().json.hasTrainedLora || false }}\n}",
+        "options": {
+          "timeout": 300000
+        }
+      },
+      "id": "98769d8e-b3f8-4587-82c6-25e1b80bbb8d",
+      "name": "Call Flux LoRA Workflow (Generate)",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [
+        10784,
+        11488
+      ],
+      "typeVersion": 4.2,
+      "retryOnFail": true,
+      "maxTries": 2
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://titef.app.n8n.cloud/webhook/kling-video-webhook",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"chatId\": \"{{ $json.chatId }}\",\n  \"motionPrompt\": \"{{ $json.motionPrompt }}\",\n  \"imageUrl\": \"{{ $json.imageUrl }}\",\n  \"telegramFileId\": \"{{ $json.telegramFileId || '' }}\",\n  \"loraUrl\": \"{{ $json.userLora?.loraUrl || '' }}\",\n  \"triggerWord\": \"{{ $json.userLora?.triggerWord || 'mycar' }}\",\n  \"hasTrainedLora\": {{ $json.hasTrainedLora || false }}\n}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "6f7fad44-1ed6-440e-9cb9-ff84fbb236f8",
+      "name": "Call Kling Video Workflow",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [
+        7872,
+        12960
+      ],
+      "typeVersion": 4.2
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chatId }}",
+        "text": "Welcome to Car Video Generator Bot! 🚗🎬\n\n**Step 1: Upload Photos**\nSend 5-20 photos of your car from different angles.\nI'll save them automatically.\n\n**Step 2: Train LoRA**\n• `train lora` - Asks for a name, then trains\n• `train lora BMW M2` - Train with a specific name\n\n**Step 3: Generate Content**\n• `animate video [motion]` - Shows car selection menu\n  Example: `animate video driving fast`\n• `generate image [prompt]`\n  Example: `generate image mycar at sunset`\n\n**Manage Your Cars:**\n• `my cars` or `list` - See all your trained cars\n• `delete lora [name]` - Remove a trained car\n  Example: `delete lora BMW M2`\n• `status` - Check all trained cars\n\n**Other Commands:**\n• `clear photos` - Delete staged photos\n• `cancel` - Cancel current operation\n• `help` - Show this message\n\n⏱️ **Processing Times:**\n- LoRA Training: 5-15 minutes\n- Image Generation: 1-2 minutes\n- Video Generation: 5-10 minutes",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "Markdown"
+        }
+      },
+      "id": "bd33ede2-98d3-4308-bb88-36bfd9c368b7",
+      "name": "Send Help Message",
+      "type": "n8n-nodes-base.telegram",
+      "position": [
+        10112,
+        11200
+      ],
+      "typeVersion": 1.2,
+      "webhookId": "b2a37b99-1420-4675-84e9-cf0d40a9888d",
+      "credentials": {
+        "telegramApi": {
+          "id": "KaKxD7TG9aN3fuUI",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "list",
+        "useQueryString": true,
+        "queryString": "='1f6n38DEqWs3oNIxzYplwU6ZZjR4ZbU2i' in parents",
+        "options": {}
+      },
+      "id": "f2bf4952-5bba-4c99-9857-ddac0abd7849",
+      "name": "List Photos to Delete",
+      "type": "n8n-nodes-base.googleDrive",
+      "position": [
+        10112,
+        11392
+      ],
+      "typeVersion": 2,
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "eX2NtkPNIgi0votl",
+          "name": "Google Drive account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "delete",
+        "fileId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $json.id }}"
+        }
+      },
+      "id": "2902e83c-86ef-4edf-aab3-dc00a71ef87c",
+      "name": "Delete Staged Photos",
+      "type": "n8n-nodes-base.googleDrive",
+      "position": [
+        10336,
+        11392
+      ],
+      "typeVersion": 2,
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "eX2NtkPNIgi0votl",
+          "name": "Google Drive account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Parse Telegram Message').first().json.chatId }}",
+        "text": "🗑️ All staged photos have been cleared.\n\nSend new photos when you're ready to start over.",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "Markdown"
+        }
+      },
+      "id": "54ca805f-edfa-4052-8866-3e20b318982e",
+      "name": "Confirm Photos Cleared",
+      "type": "n8n-nodes-base.telegram",
+      "position": [
+        10560,
+        11392
+      ],
+      "typeVersion": 1.2,
+      "webhookId": "dd68350b-7838-4475-b8ed-141ada37ca69",
+      "credentials": {
+        "telegramApi": {
+          "id": "KaKxD7TG9aN3fuUI",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chatId }}",
+        "text": "❓ Unknown command.\n\nSend `help` to see available commands.\n\n**Quick Reference:**\n- Send photos to stage them\n- `train lora` to start training\n- `generate image [prompt]`\n- `animate video [motion]`\n- `clear photos` to reset",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "Markdown"
+        }
+      },
+      "id": "b87c1497-7c9b-4535-8d40-f91fc89c6d67",
+      "name": "Send Unknown Command Error",
+      "type": "n8n-nodes-base.telegram",
+      "position": [
+        7872,
+        13184
+      ],
+      "typeVersion": 1.2,
+      "webhookId": "88847aa8-59da-46d1-a32a-0b1b34285762",
+      "credentials": {
+        "telegramApi": {
+          "id": "KaKxD7TG9aN3fuUI",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "content": "## Photo Upload Flow\n\n1. User sends photo\n2. Get file path from Telegram\n3. Download photo\n4. Upload to Google Drive staging folder\n5. Confirm to user",
+        "height": 180,
+        "width": 280,
+        "color": 6
+      },
+      "id": "ecc0be5c-47d8-4849-9e80-9529c74188e1",
+      "name": "Upload Flow Info",
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        8912,
+        9904
+      ],
+      "typeVersion": 1
+    },
+    {
+      "parameters": {
+        "content": "## Train LoRA Flow\n\n1. User sends `train lora`\n2. List staged photos\n3. Validate count (5-20)\n4. If valid, call Flux workflow\n5. If invalid, show error",
+        "height": 180,
+        "width": 280,
+        "color": 7
+      },
+      "id": "84a3969e-12c3-46b7-aa6c-c42c40aa710a",
+      "name": "Train Flow Info",
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        9056,
+        9840
+      ],
+      "typeVersion": 1
+    },
+    {
+      "parameters": {
+        "jsCode": "// Handle immediate ack response from Flux workflow\n// The actual LoRA result will come via callback webhook\nconst response = $input.first().json;\nconst chatId = $('Check Photo Count').first().json.chatId;\n\n// The Flux workflow now responds immediately with status: 'processing'\n// The actual LoRA URL will be sent via callback when training completes\n\nif (response.status === 'processing') {\n  // Training is in progress - this is expected behavior\n  return [{\n    json: {\n      success: true,\n      chatId,\n      status: 'processing',\n      message: '⏳ LoRA training is in progress...\\n\\nThis usually takes 5-15 minutes. I\\'ll send you a Telegram notification when your model is ready!'\n    }\n  }];\n} else if (response.success && response.lora_url) {\n  // Legacy handling in case direct response is received\n  return [{\n    json: {\n      success: true,\n      chatId,\n      loraUrl: response.lora_url,\n      message: 'LoRA training complete (legacy response)'\n    }\n  }];\n} else {\n  return [{\n    json: {\n      success: false,\n      chatId,\n      message: 'Training request sent. Check Telegram for updates.'\n    }\n  }];\n}"
+      },
+      "id": "705ef862-4a30-46c0-8678-4f1ca4136cf2",
+      "name": "Store LoRA Result",
+      "type": "n8n-nodes-base.code",
+      "position": [
+        11456,
+        12064
+      ],
+      "typeVersion": 2
+    },
+    {
+      "parameters": {
+        "jsCode": "// Check and display LoRA status for user (multi-LoRA version)\nconst chatId = $json.chatId;\nconst userLoras = $json.userLoras;\nconst loraList = $json.loraList;\nconst loraCount = $json.loraCount;\n\nlet message = '';\n\nif (loraCount > 0) {\n  message = `✅ **LoRA Status: ${loraCount} car(s) trained**\\n\\n`;\n  \n  loraList.forEach((lora, index) => {\n    const trainedDate = lora.trainedAt ? new Date(lora.trainedAt).toLocaleDateString() : 'Unknown';\n    message += `**${index + 1}. ${lora.displayName}**\\n`;\n    message += `   🎯 Trigger: \\`${lora.triggerWord}\\`\\n`;\n    message += `   📅 Trained: ${trainedDate}\\n\\n`;\n  });\n  \n  message += `**Commands:**\\n`;\n  message += `• \\`animate video [motion]\\` - create video\\n`;\n  message += `• \\`my cars\\` - list all cars\\n`;\n  message += `• \\`delete lora [name]\\` - remove a car`;\n} else {\n  message = `❌ **No cars trained yet**\\n\\n` +\n    `To train a LoRA model:\\n` +\n    `1. Send 5-20 photos of your car\\n` +\n    `2. Type \\`train lora [car name]\\`\\n\\n` +\n    `Example: \\`train lora BMW M2\\`\\n\\n` +\n    `Training takes 5-15 minutes.`;\n}\n\nreturn [{\n  json: {\n    chatId,\n    message\n  }\n}];"
+      },
+      "id": "6cffa0ac-2db9-4aa7-9cff-e574377faf52",
+      "name": "Check LoRA Status",
+      "type": "n8n-nodes-base.code",
+      "position": [
+        10112,
+        11584
+      ],
+      "typeVersion": 2
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chatId }}",
+        "text": "={{ $json.message }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "Markdown"
+        }
+      },
+      "id": "ba17f0bb-843c-4a26-820a-90bba1f162e2",
+      "name": "Send LoRA Status",
+      "type": "n8n-nodes-base.telegram",
+      "position": [
+        10336,
+        11584
+      ],
+      "typeVersion": 1.2,
+      "webhookId": "lora-status-msg-001",
+      "credentials": {
+        "telegramApi": {
+          "id": "KaKxD7TG9aN3fuUI",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "content": "## LoRA State Storage\n\nLoRA training results are stored in workflow static data.\nKey format: `loras_{chatId}` (object with multiple entries)\n\nStored data per car:\n- displayName\n- loraUrl\n- triggerWord\n- trainedAt\n\nPending states:\n- `pending_selection_{chatId}` - awaiting car selection\n- `pending_training_{chatId}` - awaiting car name",
+        "height": 280,
+        "width": 300,
+        "color": 5
+      },
+      "id": "81fbc057-ee8d-449f-8448-e3666353e0cf",
+      "name": "LoRA Storage Info",
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        10128,
+        10320
+      ],
+      "typeVersion": 1
+    },
+    {
+      "parameters": {
+        "jsCode": "const chatId = $json.chatId;\nconst loraList = $json.loraList;\nconst commandType = $json.commandType;\nconst motionPrompt = $json.motionPrompt || '';\nconst prompt = $json.prompt || '';\nconst imageUrl = $json.imageUrl || '';\nconst telegramFileId = $json.telegramFileId || '';\nconst config = $json.config;\n\nconst isImage = commandType === 'generate_image';\nconst headerText = isImage ? '🖼️ **Which car do you want in the image?**' : '🚗 **Which car do you want to animate?**';\n\nlet menuText = headerText + '\\n\\n';\n\nloraList.forEach((lora, index) => {\n  const trainedDate = lora.trainedAt ? new Date(lora.trainedAt).toLocaleDateString() : 'Unknown';\n  menuText += `**${index + 1}.** ${lora.displayName} (trained ${trainedDate})\\n`;\n});\n\nmenuText += '\\n**0.** Generate without any LoRA\\n\\n';\nmenuText += '_Reply with just the number (e.g., \"1\" or \"0\")_';\n\nreturn [{\n  json: {\n    chatId,\n    message: menuText,\n    commandType,\n    motionPrompt,\n    prompt,\n    imageUrl,\n    telegramFileId\n  }\n}];"
+      },
+      "id": "a82a2660-d6c2-485a-a85f-6803eb967211",
+      "name": "Show LoRA Selection Menu",
+      "type": "n8n-nodes-base.code",
+      "position": [
+        10560,
+        10816
+      ],
+      "typeVersion": 2
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Show LoRA Selection Menu').first().json.chatId }}",
+        "text": "={{ $('Show LoRA Selection Menu').first().json.message }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "Markdown"
+        }
+      },
+      "id": "50ed3fb8-395c-4698-8262-c16133eb693d",
+      "name": "Send LoRA Selection Menu",
+      "type": "n8n-nodes-base.telegram",
+      "position": [
+        10784,
+        10816
+      ],
+      "typeVersion": 1.2,
+      "webhookId": "send-lora-menu-001",
+      "credentials": {
+        "telegramApi": {
+          "id": "KaKxD7TG9aN3fuUI",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const chatId = $json.chatId;\nconst selectedLora = $json.selectedLora;\nconst pendingSelection = $json.pendingSelection;\nconst config = $json.config;\n\nconst pendingType = pendingSelection?.pendingType || 'animate_video';\nconst motionPrompt = pendingSelection?.motionPrompt || '';\nconst imageUrl = pendingSelection?.imageUrl || '';\nconst telegramFileId = pendingSelection?.telegramFileId || '';\n\nlet loraUrl = '';\nlet triggerWord = 'mycar';\nlet hasTrainedLora = false;\n\nif (selectedLora) {\n  loraUrl = selectedLora.loraUrl;\n  triggerWord = selectedLora.triggerWord;\n  hasTrainedLora = true;\n}\n\nreturn [{\n  json: {\n    chatId,\n    pendingType,\n    motionPrompt,\n    prompt: pendingType === 'generate_image' ? motionPrompt : '',\n    imageUrl,\n    telegramFileId,\n    loraUrl,\n    triggerWord,\n    hasTrainedLora,\n    selectedCarName: selectedLora?.displayName || 'None',\n    config\n  }\n}];"
+      },
+      "id": "c86ab371-c64e-43c4-af5b-1b885d525fd7",
+      "name": "Handle LoRA Selection",
+      "type": "n8n-nodes-base.code",
+      "position": [
+        10112,
+        11776
+      ],
+      "typeVersion": 2
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Handle LoRA Selection').first().json.chatId }}",
+        "text": "=🎬 Starting video generation with **{{ $('Handle LoRA Selection').first().json.selectedCarName }}**...\n\n📝 Motion: {{ $('Handle LoRA Selection').first().json.motionPrompt || 'default motion' }}\n\nPlease wait 5-10 minutes for your video!",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "Markdown"
+        }
+      },
+      "id": "a416b93e-44a3-44ef-a132-82b0ab9c663f",
+      "name": "Confirm Selection",
+      "type": "n8n-nodes-base.telegram",
+      "position": [
+        10336,
+        11776
+      ],
+      "typeVersion": 1.2,
+      "webhookId": "confirm-selection-001",
+      "credentials": {
+        "telegramApi": {
+          "id": "KaKxD7TG9aN3fuUI",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://titef.app.n8n.cloud/webhook/kling-video-webhook",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"chatId\": \"{{ $('Handle LoRA Selection').first().json.chatId }}\",\n  \"motionPrompt\": \"{{ $('Handle LoRA Selection').first().json.motionPrompt }}\",\n  \"imageUrl\": \"{{ $('Handle LoRA Selection').first().json.imageUrl }}\",\n  \"telegramFileId\": \"{{ $('Handle LoRA Selection').first().json.telegramFileId || '' }}\",\n  \"loraUrl\": \"{{ $('Handle LoRA Selection').first().json.loraUrl }}\",\n  \"triggerWord\": \"{{ $('Handle LoRA Selection').first().json.triggerWord }}\",\n  \"hasTrainedLora\": {{ $('Handle LoRA Selection').first().json.hasTrainedLora }}\n}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "7d86d354-d34a-4833-aec6-1fb2cb86889a",
+      "name": "Call Kling (Selected LoRA)",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [
+        10560,
+        11776
+      ],
+      "typeVersion": 4.2
+    },
+    {
+      "parameters": {
+        "jsCode": "// Ask user to provide a name for the LoRA\nconst chatId = $json.chatId;\n\n// Store pending training state\nconst staticData = $getWorkflowStaticData('global');\nconst pendingKey = `pending_training_${chatId}`;\nstaticData[pendingKey] = {\n  awaitingName: true,\n  timestamp: new Date().toISOString()\n};\n\nconst message = `📝 **What would you like to name this car model?**\\n\\n` +\n  `Examples:\\n` +\n  `• \\`BMW M2\\`\\n` +\n  `• \\`My Red Ferrari\\`\\n` +\n  `• \\`Dad's Truck\\`\\n\\n` +\n  `_Just type the name and send it._\\n` +\n  `_Type \\`cancel\\` to abort._`;\n\nreturn [{\n  json: {\n    chatId,\n    message\n  }\n}];"
+      },
+      "id": "0e7327c3-c4f2-42d9-9d88-6bc9f4b9943e",
+      "name": "Ask For Car Name",
+      "type": "n8n-nodes-base.code",
+      "position": [
+        10112,
+        10624
+      ],
+      "typeVersion": 2
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chatId }}",
+        "text": "={{ $json.message }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "Markdown"
+        }
+      },
+      "id": "c34777b2-b2c7-4e21-a59f-3c6d079d4943",
+      "name": "Send Name Prompt",
+      "type": "n8n-nodes-base.telegram",
+      "position": [
+        10336,
+        10624
+      ],
+      "typeVersion": 1.2,
+      "webhookId": "send-name-prompt-001",
+      "credentials": {
+        "telegramApi": {
+          "id": "KaKxD7TG9aN3fuUI",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Handle user providing LoRA name and start training\nconst chatId = $json.chatId;\nconst loraName = $json.loraName;\nconst loraNameNormalized = $json.loraNameNormalized;\nconst config = $json.config;\n\n// Clear pending training state\nconst staticData = $getWorkflowStaticData('global');\nconst pendingKey = `pending_training_${chatId}`;\ndelete staticData[pendingKey];\n\n// Store the name temporarily for after training completes\nconst trainingNameKey = `training_name_${chatId}`;\nstaticData[trainingNameKey] = {\n  displayName: loraName,\n  normalizedName: loraNameNormalized\n};\n\nreturn [{\n  json: {\n    chatId,\n    loraName,\n    loraNameNormalized,\n    config\n  }\n}];"
+      },
+      "id": "cd34050a-ae0d-4eca-93b1-852846c82980",
+      "name": "Handle Car Name Response",
+      "type": "n8n-nodes-base.code",
+      "position": [
+        10112,
+        11968
+      ],
+      "typeVersion": 2
+    },
+    {
+      "parameters": {
+        "jsCode": "// List all trained LoRAs for user\nconst chatId = $json.chatId;\nconst loraList = $json.loraList;\nconst loraCount = $json.loraCount;\n\nlet message = '';\n\nif (loraCount === 0) {\n  message = `🚗 **Your Trained Cars**\\n\\n` +\n    `_You don't have any trained car models yet._\\n\\n` +\n    `**To train one:**\\n` +\n    `1. Send 5-20 photos of your car\\n` +\n    `2. Type \\`train lora [car name]\\`\\n\\n` +\n    `Example: \\`train lora BMW M2\\``;\n} else {\n  message = `🚗 **Your Trained Cars** (${loraCount})\\n\\n`;\n  \n  loraList.forEach((lora, index) => {\n    const trainedDate = lora.trainedAt ? new Date(lora.trainedAt).toLocaleDateString() : 'Unknown';\n    message += `**${index + 1}. ${lora.displayName}**\\n`;\n    message += `   🎯 Trigger: \\`${lora.triggerWord}\\`\\n`;\n    message += `   📅 Trained: ${trainedDate}\\n\\n`;\n  });\n  \n  message += `**Commands:**\\n`;\n  message += `• \\`animate video [motion]\\` - create video\\n`;\n  message += `• \\`delete lora [name]\\` - remove a car`;\n}\n\nreturn [{\n  json: {\n    chatId,\n    message\n  }\n}];"
+      },
+      "id": "37d6b799-4532-4dff-8a85-8b43498a84ee",
+      "name": "List All LoRAs",
+      "type": "n8n-nodes-base.code",
+      "position": [
+        10112,
+        12160
+      ],
+      "typeVersion": 2
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chatId }}",
+        "text": "={{ $json.message }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "Markdown"
+        }
+      },
+      "id": "da86bdd6-11fb-4bfc-a1a2-48baad762e49",
+      "name": "Send LoRA List",
+      "type": "n8n-nodes-base.telegram",
+      "position": [
+        10336,
+        12160
+      ],
+      "typeVersion": 1.2,
+      "webhookId": "send-lora-list-001",
+      "credentials": {
+        "telegramApi": {
+          "id": "KaKxD7TG9aN3fuUI",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Delete a specific LoRA - prepare for Google Sheets delete\nconst chatId = $json.chatId;\nconst loraName = $json.loraName;\nconst loraNameNormalized = $json.loraNameNormalized;\nconst loraList = $json.loraList;\nconst userLoras = $json.userLoras || {};\n\nlet message = '';\nlet deleted = false;\nlet deleteNormalizedName = null;\n\n// Try to find the LoRA by normalized name\nif (userLoras[loraNameNormalized]) {\n  const deletedLora = userLoras[loraNameNormalized];\n  deleted = true;\n  deleteNormalizedName = loraNameNormalized;\n  message = `✅ **Deleted:** ${deletedLora.displayName}\\n\\n` +\n    `You now have ${Object.keys(userLoras).length - 1} car(s) remaining.`;\n} else {\n  // Try fuzzy match by display name\n  const foundKey = Object.keys(userLoras).find(key => \n    userLoras[key].displayName.toLowerCase() === loraName.toLowerCase()\n  );\n  \n  if (foundKey) {\n    const deletedLora = userLoras[foundKey];\n    deleted = true;\n    deleteNormalizedName = foundKey;\n    message = `✅ **Deleted:** ${deletedLora.displayName}\\n\\n` +\n      `You now have ${Object.keys(userLoras).length - 1} car(s) remaining.`;\n  } else {\n    message = `❌ **Car not found:** \"${loraName}\"\\n\\n` +\n      `**Your cars:**\\n`;\n    loraList.forEach((lora, index) => {\n      message += `• ${lora.displayName}\\n`;\n    });\n    if (loraList.length === 0) {\n      message += `_No cars trained yet_`;\n    }\n    message += `\\nUse exact name: \\`delete lora [name]\\``;\n  }\n}\n\nreturn [{\n  json: {\n    chatId,\n    message,\n    deleted,\n    deleteNormalizedName\n  }\n}];"
+      },
+      "id": "3f13b541-3469-4b97-8e03-f9c2ce0353eb",
+      "name": "Delete LoRA",
+      "type": "n8n-nodes-base.code",
+      "position": [
+        10112,
+        12352
+      ],
+      "typeVersion": 2
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "version": 2,
+            "caseSensitive": true,
+            "typeValidation": "loose"
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "should-delete",
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              },
+              "leftValue": "={{ $json.deleted }}",
+              "rightValue": ""
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "delete-lora-if-001",
+      "name": "Should Delete from Sheet?",
+      "type": "n8n-nodes-base.if",
+      "position": [
+        10336,
+        12352
+      ],
+      "typeVersion": 2.2
+    },
+    {
+      "parameters": {
+        "operation": "delete",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "1Sf6dnsVZF2cocirmQTevErOEGLkzcFER2IxjjQLuQg0"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "loras_sheet_template"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "chatId",
+              "lookupValue": "={{ $('Delete LoRA').first().json.chatId }}"
+            },
+            {
+              "lookupColumn": "normalizedName",
+              "lookupValue": "={{ $('Delete LoRA').first().json.deleteNormalizedName }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "delete-from-sheet-001",
+      "name": "Delete from Sheet",
+      "type": "n8n-nodes-base.googleSheets",
+      "position": [
+        10560,
+        12288
+      ],
+      "typeVersion": 4.5,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "JV3KaCeidApffn3B",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {},
+      "id": "merge-delete-result-001",
+      "name": "Merge Delete Result",
+      "type": "n8n-nodes-base.merge",
+      "position": [
+        10784,
+        12352
+      ],
+      "typeVersion": 2.1
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Delete LoRA').first().json.chatId }}",
+        "text": "={{ $('Delete LoRA').first().json.message }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "Markdown"
+        }
+      },
+      "id": "c6597582-b6d2-4ecc-996d-881efb8f6e5d",
+      "name": "Send Delete Result",
+      "type": "n8n-nodes-base.telegram",
+      "position": [
+        10336,
+        12352
+      ],
+      "typeVersion": 1.2,
+      "webhookId": "send-delete-result-001",
+      "credentials": {
+        "telegramApi": {
+          "id": "KaKxD7TG9aN3fuUI",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chatId }}",
+        "text": "❌ **Invalid selection**\n\nPlease enter a number from the list.\n\nType `cancel` to abort.",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "Markdown"
+        }
+      },
+      "id": "653f870b-2238-4393-afdf-2e7e0d6fc860",
+      "name": "Send Invalid Selection",
+      "type": "n8n-nodes-base.telegram",
+      "position": [
+        10112,
+        12544
+      ],
+      "typeVersion": 1.2,
+      "webhookId": "invalid-selection-001",
+      "credentials": {
+        "telegramApi": {
+          "id": "KaKxD7TG9aN3fuUI",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chatId }}",
+        "text": "✅ **Cancelled**\n\nOperation aborted. Type `help` to see available commands.",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "Markdown"
+        }
+      },
+      "id": "bfe8afac-11ec-4cdd-97a0-c3467ff6fb69",
+      "name": "Send Cancel Confirmation",
+      "type": "n8n-nodes-base.telegram",
+      "position": [
+        10112,
+        12736
+      ],
+      "typeVersion": 1.2,
+      "webhookId": "cancel-confirm-001",
+      "credentials": {
+        "telegramApi": {
+          "id": "KaKxD7TG9aN3fuUI",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const chatId = $json.chatId;\nconst loraCount = $json.loraCount;\nconst commandType = $json.commandType;\nconst motionPrompt = $json.motionPrompt;\nconst prompt = $json.prompt;\n\nif (loraCount === 0) {\n  const cmdExample = commandType === 'generate_image' ? 'generate image my car on a beach' : `animate video ${motionPrompt || 'driving fast'}`;\n  return [{\n    json: {\n      chatId,\n      hasLoras: false,\n      commandType,\n      message: `❌ **No trained cars yet**\\n\\n` +\n        `1. Send 5-20 photos of your car\\n` +\n        `2. Type \\`train lora [car name]\\`\\n` +\n        `3. Then type \\`${cmdExample}\\`\\n\\n` +\n        `Or use the command without a trained LoRA for generic generation.`\n    }\n  }];\n}\n\nreturn [{\n  json: {\n    ...$json,\n    hasLoras: true\n  }\n}];"
+      },
+      "id": "da61efd0-dd79-4014-adf4-ebf63eed833d",
+      "name": "Check Has LoRAs",
+      "type": "n8n-nodes-base.code",
+      "position": [
+        10112,
+        11008
+      ],
+      "typeVersion": 2
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "version": 2,
+            "leftValue": "",
+            "caseSensitive": true,
+            "typeValidation": "loose"
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "has-loras-check",
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              },
+              "leftValue": "={{ $json.hasLoras }}",
+              "rightValue": ""
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "d90a916d-8577-4506-942c-190b5f6e8cc0",
+      "name": "Has LoRAs?",
+      "type": "n8n-nodes-base.if",
+      "position": [
+        10336,
+        11008
+      ],
+      "typeVersion": 2.2
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chatId }}",
+        "text": "={{ $json.message }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "Markdown"
+        }
+      },
+      "id": "b73131cb-f43a-4bcd-9ec5-073aa590b653",
+      "name": "Send No LoRAs Message",
+      "type": "n8n-nodes-base.telegram",
+      "position": [
+        10560,
+        11104
+      ],
+      "typeVersion": 1.2,
+      "webhookId": "send-no-loras-001",
+      "credentials": {
+        "telegramApi": {
+          "id": "KaKxD7TG9aN3fuUI",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "1Sf6dnsVZF2cocirmQTevErOEGLkzcFER2IxjjQLuQg0"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "pending_states"
+        },
+        "options": {}
+      },
+      "id": "read-pending-states-001",
+      "name": "Read Pending States",
+      "type": "n8n-nodes-base.googleSheets",
+      "position": [
+        8320,
+        11784
+      ],
+      "typeVersion": 4.5,
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "JV3KaCeidApffn3B",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "1Sf6dnsVZF2cocirmQTevErOEGLkzcFER2IxjjQLuQg0"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "pending_states"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "chatId": "={{ $json.chatId }}",
+            "pendingType": "={{ $json.pendingType }}",
+            "motionPrompt": "={{ $json.motionPrompt }}",
+            "imageUrl": "={{ $json.imageUrl }}",
+            "telegramFileId": "={{ $json.telegramFileId }}",
+            "pendingTimestamp": "={{ $json.pendingTimestamp }}"
+          },
+          "matchingColumns": ["chatId"],
+          "schema": [
+            {"id": "chatId", "displayName": "chatId", "required": false, "defaultMatch": true, "display": true, "type": "string", "canBeUsedToMatch": true},
+            {"id": "pendingType", "displayName": "pendingType", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": true},
+            {"id": "motionPrompt", "displayName": "motionPrompt", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": true},
+            {"id": "imageUrl", "displayName": "imageUrl", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": true},
+            {"id": "telegramFileId", "displayName": "telegramFileId", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": true},
+            {"id": "pendingTimestamp", "displayName": "pendingTimestamp", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": true}
+          ]
+        },
+        "options": {}
+      },
+      "id": "save-pending-state-001",
+      "name": "Save Pending State",
+      "type": "n8n-nodes-base.googleSheets",
+      "position": [
+        10784,
+        10624
+      ],
+      "typeVersion": 4.5,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "JV3KaCeidApffn3B",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "delete",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "1Sf6dnsVZF2cocirmQTevErOEGLkzcFER2IxjjQLuQg0"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "pending_states"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "chatId",
+              "lookupValue": "={{ $json.chatId }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "delete-pending-state-001",
+      "name": "Delete Pending State",
+      "type": "n8n-nodes-base.googleSheets",
+      "position": [
+        10336,
+        11680
+      ],
+      "typeVersion": 4.5,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "JV3KaCeidApffn3B",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "append"
+      },
+      "id": "wait-for-both-sheets-001",
+      "name": "Wait For Both Sheets",
+      "type": "n8n-nodes-base.merge",
+      "position": [
+        8544,
+        11680
+      ],
+      "typeVersion": 3
+    },
+    {
+      "parameters": {
+        "jsCode": "// Merge LoRA data with pending states\n// Input comes from Merge node which combines both sheet reads\nconst configData = $('Set Config').first().json;\nconst allItems = $input.all();\n\n// Separate LoRA rows from pending state rows\n// LoRA rows have 'normalizedName', pending rows have 'pendingType'\nconst loraRows = [];\nconst pendingRows = [];\n\nfor (const item of allItems) {\n  const data = item.json;\n  if (!data.chatId || data.chatId === 'chatId') continue;\n  \n  if (data.pendingType) {\n    pendingRows.push(data);\n  } else if (data.normalizedName) {\n    loraRows.push(data);\n  }\n}\n\n// Build loraData object\nconst loraData = {};\nfor (const data of loraRows) {\n  const chatId = String(data.chatId);\n  if (!loraData[chatId]) loraData[chatId] = {};\n  loraData[chatId][data.normalizedName] = {\n    displayName: data.displayName,\n    loraUrl: data.loraUrl,\n    triggerWord: data.triggerWord,\n    trainedAt: data.trainedAt\n  };\n}\n\n// Build pendingStates object\nconst pendingStates = {};\nconst TEN_MINUTES = 10 * 60 * 1000;\nfor (const data of pendingRows) {\n  const chatId = String(data.chatId);\n  const timestamp = data.pendingTimestamp ? new Date(data.pendingTimestamp).getTime() : 0;\n  if (Date.now() - timestamp < TEN_MINUTES) {\n    pendingStates[chatId] = {\n      pendingType: data.pendingType,\n      motionPrompt: data.motionPrompt || '',\n      imageUrl: data.imageUrl || '',\n      telegramFileId: data.telegramFileId || null,\n      timestamp: data.pendingTimestamp\n    };\n  }\n}\n\nreturn [{\n  json: {\n    ...configData,\n    loraData,\n    pendingStates\n  }\n}];"
+      },
+      "id": "merge-lora-pending-001",
+      "name": "Merge LoRA and Pending Data",
+      "type": "n8n-nodes-base.code",
+      "position": [
+        8768,
+        11680
+      ],
+      "typeVersion": 2
+    },
+    {
+      "parameters": {
+        "jsCode": "const chatId = $json.chatId;\nconst commandType = $json.commandType || 'animate_video';\nconst motionPrompt = $json.motionPrompt || '';\nconst prompt = $json.prompt || '';\nconst imageUrl = $json.imageUrl || '';\nconst telegramFileId = $json.telegramFileId || null;\n\nreturn [{\n  json: {\n    chatId,\n    pendingType: commandType,\n    motionPrompt: commandType === 'generate_image' ? prompt : motionPrompt,\n    imageUrl,\n    telegramFileId: telegramFileId || '',\n    pendingTimestamp: new Date().toISOString()\n  }\n}];"
+      },
+      "id": "prepare-pending-data-001",
+      "name": "Prepare Pending Data",
+      "type": "n8n-nodes-base.code",
+      "position": [
+        10560,
+        10624
+      ],
+      "typeVersion": 2
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "version": 2,
+            "caseSensitive": true,
+            "typeValidation": "loose"
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "is-image-gen",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              },
+              "leftValue": "={{ $('Handle LoRA Selection').first().json.pendingType }}",
+              "rightValue": "generate_image"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "route-selection-type-001",
+      "name": "Route Selection Type",
+      "type": "n8n-nodes-base.if",
+      "position": [
+        10336,
+        11584
+      ],
+      "typeVersion": 2.2
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Handle LoRA Selection').first().json.chatId }}",
+        "text": "=🖼️ Generating image with **{{ $('Handle LoRA Selection').first().json.selectedCarName }}**...\n\n📝 Prompt: {{ $('Handle LoRA Selection').first().json.prompt || $('Handle LoRA Selection').first().json.motionPrompt }}\n\n⏳ Please wait 30-60 seconds.",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "Markdown"
+        }
+      },
+      "id": "confirm-image-gen-001",
+      "name": "Confirm Image Generation",
+      "type": "n8n-nodes-base.telegram",
+      "position": [
+        10560,
+        11488
+      ],
+      "typeVersion": 1.2,
+      "webhookId": "confirm-image-gen-tg",
+      "credentials": {
+        "telegramApi": {
+          "id": "KaKxD7TG9aN3fuUI",
+          "name": "Telegram account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Telegram Trigger": {
+      "main": [
+        [
+          {
+            "node": "Set Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "LoRA Training Callback Webhook": {
+      "main": [
+        [
+          {
+            "node": "Process LoRA Callback",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Process LoRA Callback": {
+      "main": [
+        [
+          {
+            "node": "Should Store?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Should Store?": {
+      "main": [
+        [
+          {
+            "node": "Save LoRA to Sheet",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond to Callback",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Notify LoRA Stored via Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save LoRA to Sheet": {
+      "main": [
+        [
+          {
+            "node": "Prepare Success Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Success Response": {
+      "main": [
+        [
+          {
+            "node": "Respond to Callback",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Notify LoRA Stored via Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set Config": {
+      "main": [
+        [
+          {
+            "node": "Read LoRAs from Sheet",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Read Pending States",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read LoRAs from Sheet": {
+      "main": [
+        [
+          {
+            "node": "Wait For Both Sheets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Pending States": {
+      "main": [
+        [
+          {
+            "node": "Wait For Both Sheets",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Wait For Both Sheets": {
+      "main": [
+        [
+          {
+            "node": "Merge LoRA and Pending Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge LoRA and Pending Data": {
+      "main": [
+        [
+          {
+            "node": "Parse Telegram Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Telegram Message": {
+      "main": [
+        [
+          {
+            "node": "Route Command",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route Command": {
+      "main": [
+        [
+          {
+            "node": "Get File Path",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Ask For Car Name",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Handle Car Name Response",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Check Has LoRAs",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Check Has LoRAs",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send Help Message",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "List Photos to Delete",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Check LoRA Status",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "List All LoRAs",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Delete LoRA",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Handle LoRA Selection",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Handle Car Name Response",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send Invalid Selection",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send Cancel Confirmation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get File Path": {
+      "main": [
+        [
+          {
+            "node": "Prepare Download URL",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Download URL": {
+      "main": [
+        [
+          {
+            "node": "Download Photo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Download Photo": {
+      "main": [
+        [
+          {
+            "node": "Upload to Staging",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Upload to Staging": {
+      "main": [
+        [
+          {
+            "node": "Confirm Photo Saved",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "List Staged Photos": {
+      "main": [
+        [
+          {
+            "node": "Check Photo Count",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Photo Count": {
+      "main": [
+        [
+          {
+            "node": "Enough Photos?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Enough Photos?": {
+      "main": [
+        [
+          {
+            "node": "Send Photo Count Error",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send Training Started",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Training Started": {
+      "main": [
+        [
+          {
+            "node": "Call Flux LoRA Workflow (Train)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call Flux LoRA Workflow (Train)": {
+      "main": [
+        [
+          {
+            "node": "Store LoRA Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "List Photos to Delete": {
+      "main": [
+        [
+          {
+            "node": "Delete Staged Photos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Delete Staged Photos": {
+      "main": [
+        [
+          {
+            "node": "Confirm Photos Cleared",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check LoRA Status": {
+      "main": [
+        [
+          {
+            "node": "Send LoRA Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Show LoRA Selection Menu": {
+      "main": [
+        [
+          {
+            "node": "Prepare Pending Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Pending Data": {
+      "main": [
+        [
+          {
+            "node": "Save Pending State",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Pending State": {
+      "main": [
+        [
+          {
+            "node": "Send LoRA Selection Menu",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Handle LoRA Selection": {
+      "main": [
+        [
+          {
+            "node": "Delete Pending State",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Delete Pending State": {
+      "main": [
+        [
+          {
+            "node": "Route Selection Type",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route Selection Type": {
+      "main": [
+        [
+          {
+            "node": "Confirm Image Generation",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Confirm Selection",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Confirm Image Generation": {
+      "main": [
+        [
+          {
+            "node": "Call Flux LoRA Workflow (Generate)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Confirm Selection": {
+      "main": [
+        [
+          {
+            "node": "Call Kling (Selected LoRA)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ask For Car Name": {
+      "main": [
+        [
+          {
+            "node": "Send Name Prompt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Handle Car Name Response": {
+      "main": [
+        [
+          {
+            "node": "List Staged Photos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "List All LoRAs": {
+      "main": [
+        [
+          {
+            "node": "Send LoRA List",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Delete LoRA": {
+      "main": [
+        [
+          {
+            "node": "Should Delete from Sheet?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Should Delete from Sheet?": {
+      "main": [
+        [
+          {
+            "node": "Delete from Sheet",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Merge Delete Result",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Delete from Sheet": {
+      "main": [
+        [
+          {
+            "node": "Merge Delete Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge Delete Result": {
+      "main": [
+        [
+          {
+            "node": "Send Delete Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Has LoRAs": {
+      "main": [
+        [
+          {
+            "node": "Has LoRAs?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has LoRAs?": {
+      "main": [
+        [
+          {
+            "node": "Show LoRA Selection Menu",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send No LoRAs Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "f7a0a542fa46301c636edeaf16ebb29121ab8f76e872169d190b280457bef485"
+  }
+}

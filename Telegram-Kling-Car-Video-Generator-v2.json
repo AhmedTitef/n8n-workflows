@@ -1,0 +1,1679 @@
+{
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Kling Car Video Generator\n\n**Entry Points:**\n1. Telegram Trigger (standalone use)\n2. Webhook Trigger (called by master controller)\n\n**Command:**\n- `animate video [scene description]` + optional image\n- Optional: `[orbit]`, `[hero]`, `[reveal]`, `[drift]`, `[crane]`, `[dutch]` camera tags\n\n**Behavior:** Car stays stationary. Camera MOVES cinematically. Environmental elements animate (rain, dust, light). AI auto-picks best camera movement from scene context if no tag specified. 8s duration, 9:16 vertical format. Polling: image 1min + retries 30s, video 2min + retries 45s, max 6 retries.",
+        "height": 280,
+        "width": 400,
+        "color": 4
+      },
+      "id": "fb416dca-5a7e-4fcd-825a-8ebce186ec1a",
+      "name": "Workflow Info",
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        17440,
+        2880
+      ],
+      "typeVersion": 1
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "kling-video-webhook",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "aae35fa5-e00d-46b7-9df7-23c7f6e76d39",
+      "name": "Webhook Trigger",
+      "type": "n8n-nodes-base.webhook",
+      "position": [
+        17440,
+        3936
+      ],
+      "webhookId": "kling-video-webhook-entry",
+      "typeVersion": 2
+    },
+    {
+      "parameters": {
+        "updates": [
+          "message"
+        ],
+        "additionalFields": {}
+      },
+      "id": "38234597-1c23-438e-b9be-fc901c30a6c9",
+      "name": "Telegram Trigger",
+      "type": "n8n-nodes-base.telegramTrigger",
+      "position": [
+        17440,
+        3696
+      ],
+      "webhookId": "telegram-car-video-trigger",
+      "typeVersion": 1.2,
+      "credentials": {
+        "telegramApi": {
+          "id": "KaKxD7TG9aN3fuUI",
+          "name": "Telegram account"
+        }
+      },
+      "disabled": true
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "api-key-piapi",
+              "name": "PiAPI_Key",
+              "type": "string",
+              "value": "bb7f9a63-7d92-4dbd-ab18-e6ef61b42d02:d8560d11d7a8a084129778495ac992e7"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "41898228-1e7c-4705-b20d-828651725702",
+      "name": "Set API Keys",
+      "type": "n8n-nodes-base.set",
+      "position": [
+        17440,
+        4544
+      ],
+      "notesInFlow": true,
+      "typeVersion": 3.4,
+      "notes": "Configure your API keys here"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Handle input from Webhook (called by master controller)\nconst body = $input.first().json.body || $input.first().json;\n\nconst chatId = body.chatId || body.chat_id;\nconst motionPrompt = body.motionPrompt || body.motion_prompt || '';\nconst imageUrl = body.imageUrl || body.image_url || '';\nconst telegramFileId = body.telegramFileId || body.telegram_file_id || null;\n\n// LoRA data passed from Master Controller\nconst loraUrl = body.loraUrl || body.lora_url || '';\nconst triggerWord = body.triggerWord || body.trigger_word || 'mycar';\nconst hasTrainedLora = body.hasTrainedLora || body.has_trained_lora || false;\n\nreturn [{\n  json: {\n    chat_id: chatId,\n    motion_prompt: motionPrompt,\n    original_prompt: motionPrompt,\n    image_url: imageUrl,\n    has_image: !!imageUrl || !!telegramFileId,\n    needs_image_generation: !imageUrl && !telegramFileId,\n    telegram_file_id: telegramFileId,\n    lora_url: loraUrl,\n    trigger_word: triggerWord,\n    has_trained_lora: hasTrainedLora,\n    source: 'webhook'\n  }\n}];"
+      },
+      "id": "99a3d39b-a740-4d31-8ced-49a28ccd8e28",
+      "name": "Parse Webhook Input",
+      "type": "n8n-nodes-base.code",
+      "position": [
+        17664,
+        3936
+      ],
+      "typeVersion": 2
+    },
+    {
+      "parameters": {
+        "jsCode": "// Handle input from Telegram Trigger (standalone use)\nconst message = $('Telegram Trigger').item.json.message;\nconst text = message.text || '';\nconst chatId = message.chat.id;\nconst messageId = message.message_id;\n\nlet motionPrompt = '';\nlet imageUrl = '';\nlet hasImage = false;\n\nif (message.photo && message.photo.length > 0) {\n  const photo = message.photo[message.photo.length - 1];\n  hasImage = true;\n  imageUrl = `TELEGRAM_FILE:${photo.file_id}`;\n}\n\nif (message.document && message.document.mime_type && message.document.mime_type.startsWith('image/')) {\n  hasImage = true;\n  imageUrl = `TELEGRAM_FILE:${message.document.file_id}`;\n}\n\nconst animateMatch = text.match(/animate\\s*(?:video)?\\s*(.+)/i);\nif (animateMatch) {\n  motionPrompt = animateMatch[1].trim();\n} else if (text.trim()) {\n  motionPrompt = text.trim();\n}\n\nconst urlMatch = text.match(/(https?:\\/\\/[^\\s]+\\.(jpg|jpeg|png|gif|webp))/i);\nif (urlMatch && !hasImage) {\n  imageUrl = urlMatch[1];\n  hasImage = true;\n  motionPrompt = motionPrompt.replace(urlMatch[0], '').trim();\n}\n\nif (!motionPrompt) {\n  motionPrompt = 'A sleek car parked on a scenic mountain overlook, golden hour lighting, dramatic clouds, cinematic atmosphere, shallow depth of field';\n}\n\n// For standalone use, no LoRA info available (would need Master Controller)\nreturn {\n  json: {\n    chat_id: chatId,\n    message_id: messageId,\n    motion_prompt: motionPrompt,\n    original_prompt: motionPrompt,\n    image_url: imageUrl,\n    has_image: hasImage,\n    needs_image_generation: !hasImage,\n    telegram_file_id: hasImage && imageUrl.startsWith('TELEGRAM_FILE:') ? imageUrl.replace('TELEGRAM_FILE:', '') : null,\n    lora_url: '',\n    trigger_word: 'mycar',\n    has_trained_lora: false,\n    source: 'telegram'\n  }\n};"
+      },
+      "id": "3c5d4d48-d5f9-4ecf-a6e7-d92966cdedfc",
+      "name": "Extract Params (Telegram)",
+      "type": "n8n-nodes-base.code",
+      "position": [
+        17664,
+        3696
+      ],
+      "typeVersion": 2
+    },
+    {
+      "parameters": {},
+      "id": "e4c558c7-56d5-4f4d-9a84-7eae578a8f9c",
+      "name": "Merge Inputs",
+      "type": "n8n-nodes-base.merge",
+      "position": [
+        17888,
+        3744
+      ],
+      "typeVersion": 2.1
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chat_id }}",
+        "text": "=🎬 Processing your car showcase video...\n\n📝 Scene: {{ $json.original_prompt }}\n{{ $json.has_image ? '🖼️ Image detected' : '🎨 Will generate image from prompt' }}\n🎥 Camera movement will be auto-selected for your scene\n\nPlease wait 5-15 minutes for your video to be ready!",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "id": "87740f4b-55f7-425d-967d-91ebb828e8fd",
+      "name": "Send Processing Acknowledgment",
+      "type": "n8n-nodes-base.telegram",
+      "position": [
+        18112,
+        3744
+      ],
+      "typeVersion": 1.2,
+      "webhookId": "f86f5752-06e6-4fd5-94d8-a4c1d55bd15b",
+      "credentials": {
+        "telegramApi": {
+          "id": "KaKxD7TG9aN3fuUI",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "version": 2,
+            "leftValue": "",
+            "caseSensitive": true,
+            "typeValidation": "loose"
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "check-needs-image",
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              },
+              "leftValue": "={{ $('Merge Inputs').item.json.needs_image_generation }}",
+              "rightValue": ""
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "6f9e6ad6-f832-4119-94da-999d10523667",
+      "name": "Needs Image Generation?",
+      "type": "n8n-nodes-base.if",
+      "position": [
+        18336,
+        3744
+      ],
+      "typeVersion": 2.2
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "version": 2,
+            "leftValue": "",
+            "caseSensitive": true,
+            "typeValidation": "loose"
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "check-has-lora",
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              },
+              "leftValue": "={{ $('Merge Inputs').item.json.has_trained_lora }}",
+              "rightValue": ""
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "83341c6d-e635-417d-af6a-cf0cdcf35e53",
+      "name": "Has Trained LoRA?",
+      "type": "n8n-nodes-base.if",
+      "position": [
+        18560,
+        3664
+      ],
+      "typeVersion": 2.2
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://queue.fal.run/fal-ai/flux-lora",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"prompt\": \"{{ $('Merge Inputs').item.json.trigger_word }}, {{ $('Merge Inputs').item.json.original_prompt }}, {{ $('Merge Inputs').item.json.trigger_word }}, photorealistic, vertical 9:16 composition, full car in frame with space around it, cinematic natural lighting\",\n  \"negative_prompt\": \"text, watermark, logo, blurry, deformed, distorted, low quality, cartoon, anime, illustration, painting, ugly, CGI render, 3D render, oversaturated, plastic look, cropped, partial car, cut off\",\n  \"loras\": [\n    {\n      \"path\": \"{{ $('Merge Inputs').item.json.lora_url }}\",\n      \"scale\": 1.0\n    }\n  ],\n  \"image_size\": {\n    \"width\": 1080,\n    \"height\": 1920\n  },\n  \"num_images\": 1,\n  \"guidance_scale\": 3.5,\n  \"num_inference_steps\": 40,\n  \"enable_safety_checker\": false\n}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "3b319bf8-59c5-4cda-b2e0-484f913d59dc",
+      "name": "Generate Flux Image (with LoRA)",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [
+        18784,
+        3264
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "typeVersion": 4.2,
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "JH3dW3uE1daPxxY9",
+          "name": "Fal AI Header Auth account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.piapi.ai/api/v1/task",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={\n  \"model\": \"Qubico/flux1-dev\",\n  \"task_type\": \"txt2img\",\n  \"input\": {\n    \"prompt\": \"{{ $('Merge Inputs').item.json.original_prompt }}, photorealistic, vertical 9:16 composition, full car in frame with space around it, cinematic natural lighting\",\n    \"negative_prompt\": \"text, watermark, logo, blurry, deformed, distorted, low quality, cartoon, anime, illustration, painting, ugly, CGI render, 3D render, oversaturated, plastic look, cropped, partial car, cut off\",\n    \"width\": 1080,\n    \"height\": 1920\n  }\n}",
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "id": "95b3c2d9-6c29-49bb-9179-1984154ff146",
+      "name": "Generate Flux Image (no LoRA)",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [
+        19008,
+        3904
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "typeVersion": 4.2,
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "9ajQmGFLLkLGlwmN",
+          "name": "PiAPI Header Auth account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "amount": 30
+      },
+      "id": "f66ca2d0-96c1-498d-8209-93b37a20bce1",
+      "name": "Wait for LoRA Image",
+      "type": "n8n-nodes-base.wait",
+      "position": [
+        19008,
+        3264
+      ],
+      "webhookId": "wait-lora-flux-image",
+      "typeVersion": 1.1
+    },
+    {
+      "parameters": {
+        "url": "=https://queue.fal.run/fal-ai/flux-lora/requests/{{ $('Generate Flux Image (with LoRA)').item.json.request_id }}/status",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "4ed29459-a527-42bf-a935-502ec4ce4056",
+      "name": "Poll LoRA Image Status",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [
+        19232,
+        3264
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "typeVersion": 4.2,
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "JH3dW3uE1daPxxY9",
+          "name": "Fal AI Header Auth account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "version": 2,
+            "leftValue": "",
+            "caseSensitive": true,
+            "typeValidation": "strict"
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "check-lora-image-ready",
+              "operator": {
+                "name": "filter.operator.equals",
+                "type": "string",
+                "operation": "equals"
+              },
+              "leftValue": "={{ $json.status }}",
+              "rightValue": "COMPLETED"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "4ed2f51c-aed1-48b1-892c-430e691e0666",
+      "name": "LoRA Image Ready?",
+      "type": "n8n-nodes-base.if",
+      "position": [
+        19456,
+        3264
+      ],
+      "typeVersion": 2.2
+    },
+    {
+      "parameters": {
+        "url": "=https://queue.fal.run/fal-ai/flux-lora/requests/{{ $('Generate Flux Image (with LoRA)').item.json.request_id }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "908b447a-3284-4725-b0e4-d5da949e0dd5",
+      "name": "Get LoRA Image Result",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [
+        19680,
+        3216
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "typeVersion": 4.2,
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "JH3dW3uE1daPxxY9",
+          "name": "Fal AI Header Auth account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Extract image URL from fal.ai LoRA generation result\nconst result = $input.first().json;\nconst prevData = $('Merge Inputs').item.json;\n\nlet imageUrl = '';\n\n// fal.ai returns images array\nif (result.images && result.images.length > 0) {\n  imageUrl = result.images[0].url;\n}\n\nreturn {\n  json: {\n    chat_id: prevData.chat_id,\n    message_id: prevData.message_id,\n    motion_prompt: prevData.motion_prompt,\n    original_prompt: prevData.original_prompt,\n    image_url: imageUrl,\n    lora_used: true\n  }\n};"
+      },
+      "id": "49bfbcde-a24c-48b8-bda7-0bbfdbb1b606",
+      "name": "Extract LoRA Image URL",
+      "type": "n8n-nodes-base.code",
+      "position": [
+        19904,
+        3216
+      ],
+      "typeVersion": 2
+    },
+    {
+      "parameters": {
+        "amount": 15
+      },
+      "id": "b0eb510f-5054-4457-a0c6-50bd6feeb779",
+      "name": "Retry Wait (LoRA Image)",
+      "type": "n8n-nodes-base.wait",
+      "position": [
+        19680,
+        3408
+      ],
+      "webhookId": "retry-lora-image-poll",
+      "typeVersion": 1.1
+    },
+    {
+      "parameters": {
+        "amount": 1,
+        "unit": "minutes"
+      },
+      "id": "de870ef7-d8a7-42d6-8533-5b2a0356e7c2",
+      "name": "Wait for Image Generation",
+      "type": "n8n-nodes-base.wait",
+      "position": [
+        19232,
+        3904
+      ],
+      "webhookId": "wait-flux-image",
+      "typeVersion": 1.1,
+      "notes": "Reduced from 2 min to 1 min"
+    },
+    {
+      "parameters": {
+        "url": "=https://api.piapi.ai/api/v1/task/{{ $('Generate Flux Image (no LoRA)').item.json.data.task_id }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "e4910ea1-c5dd-425c-b682-75bc5b42a839",
+      "name": "Poll Image Status",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [
+        19456,
+        3904
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "typeVersion": 4.2,
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "9ajQmGFLLkLGlwmN",
+          "name": "PiAPI Header Auth account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "version": 2,
+            "leftValue": "",
+            "caseSensitive": true,
+            "typeValidation": "strict"
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "check-image-ready",
+              "operator": {
+                "name": "filter.operator.equals",
+                "type": "string",
+                "operation": "equals"
+              },
+              "leftValue": "={{ $json.data.status }}",
+              "rightValue": "completed"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "a54605a1-5303-49e7-887c-3ff15fc2db7b",
+      "name": "Image Ready?",
+      "type": "n8n-nodes-base.if",
+      "position": [
+        19680,
+        3840
+      ],
+      "typeVersion": 2.2
+    },
+    {
+      "parameters": {
+        "amount": 30
+      },
+      "id": "2675a9f7-111a-4428-8331-ae076428440f",
+      "name": "Retry Wait (Image)",
+      "type": "n8n-nodes-base.wait",
+      "position": [
+        20128,
+        3840
+      ],
+      "webhookId": "retry-image-poll",
+      "typeVersion": 1.1
+    },
+    {
+      "parameters": {},
+      "id": "e0774949-f8fb-4ef0-b446-e9fc8536e5f1",
+      "name": "Merge Image Generation Paths",
+      "type": "n8n-nodes-base.merge",
+      "position": [
+        20128,
+        3264
+      ],
+      "typeVersion": 2.1
+    },
+    {
+      "parameters": {
+        "jsCode": "const prevData = $('Merge Inputs').item.json;\nlet imageUrl = '';\n\nif (prevData.needs_image_generation) {\n  // Try to get from PiAPI (no LoRA path)\n  try {\n    const imageResult = $('Poll Image Status').item.json;\n    imageUrl = imageResult.data.output.image_url;\n  } catch (e) {\n    // Might not exist if using LoRA path\n  }\n} else {\n  imageUrl = prevData.image_url;\n}\n\nreturn {\n  json: {\n    chat_id: prevData.chat_id,\n    message_id: prevData.message_id,\n    motion_prompt: prevData.motion_prompt,\n    original_prompt: prevData.original_prompt,\n    image_url: imageUrl,\n    lora_used: false\n  }\n};"
+      },
+      "id": "57bf22d9-4e4c-4c85-9500-08dd400ae488",
+      "name": "Prepare Video Generation Data",
+      "type": "n8n-nodes-base.code",
+      "position": [
+        19904,
+        3696
+      ],
+      "typeVersion": 2
+    },
+    {
+      "parameters": {
+        "jsCode": "const prevData = $('Merge Inputs').item.json;\n\nreturn {\n  json: {\n    chat_id: prevData.chat_id,\n    message_id: prevData.message_id,\n    motion_prompt: prevData.motion_prompt,\n    original_prompt: prevData.original_prompt,\n    image_url: prevData.image_url\n  }\n};"
+      },
+      "id": "fb1913cf-dd30-42b4-9513-f19a244358aa",
+      "name": "Pass Through Image Data",
+      "type": "n8n-nodes-base.code",
+      "position": [
+        20128,
+        4320
+      ],
+      "typeVersion": 2
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.piapi.ai/api/v1/task",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={\n  \"model\": \"kling\",\n  \"task_type\": \"video_generation\",\n  \"input\": {\n    \"prompt\": \"{{ $json.kling_prompt || $json.motion_prompt }}\",\n    \"negative_prompt\": \"blurry, distorted, low quality, text, watermark, jittery, morphing, flickering, artifacts, oversaturated, plastic look\",\n    \"image_url\": \"{{ $json.image_url }}\",\n    \"duration\": 5,\n    \"aspect_ratio\": \"9:16\",\n    \"mode\": \"pro\",\n    \"version\": \"3.0\",\n    \"cfg_scale\": 0.5,\n    \"camera_control\": {\n      \"type\": \"simple\",\n      \"config\": {\n        \"horizontal\": {{ $json.camera_horizontal || 0 }},\n        \"vertical\": {{ $json.camera_vertical || 0 }},\n        \"pan\": {{ $json.camera_pan || 0 }},\n        \"tilt\": {{ $json.camera_tilt || 0 }},\n        \"roll\": {{ $json.camera_roll || 0 }},\n        \"zoom\": {{ $json.camera_zoom || 0 }}\n      }\n    }\n  }\n}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "3407eddf-2b63-4efb-8add-68a9792c6d82",
+      "name": "Kling 2.6 Pro Video Generation",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [
+        20576,
+        3264
+      ],
+      "retryOnFail": false,
+      "typeVersion": 4.2,
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "9ajQmGFLLkLGlwmN",
+          "name": "PiAPI Header Auth account"
+        }
+      },
+      "continueOnFail": true
+    },
+    {
+      "parameters": {
+        "amount": 5,
+        "unit": "minutes"
+      },
+      "id": "a68733ec-9cb5-4a80-8e3e-e373c0761e15",
+      "name": "Wait for Video (5 min)",
+      "type": "n8n-nodes-base.wait",
+      "position": [
+        21248,
+        3408
+      ],
+      "webhookId": "wait-kling-video",
+      "typeVersion": 1.1
+    },
+    {
+      "parameters": {
+        "url": "=https://api.piapi.ai/api/v1/task/{{ $('Check Kling API Response').item.json.task_id }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "91f61f44-24e1-49f2-a7e4-3acdb14066bf",
+      "name": "Poll Video Status",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [
+        21472,
+        3408
+      ],
+      "retryOnFail": true,
+      "maxTries": 5,
+      "typeVersion": 4.2,
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "9ajQmGFLLkLGlwmN",
+          "name": "PiAPI Header Auth account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "version": 2,
+            "leftValue": "",
+            "caseSensitive": true,
+            "typeValidation": "strict"
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "check-video-completed",
+              "operator": {
+                "name": "filter.operator.equals",
+                "type": "string",
+                "operation": "equals"
+              },
+              "leftValue": "={{ $json.data.status }}",
+              "rightValue": "completed"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "71a4afb9-b204-4f08-a007-4b5c166c0676",
+      "name": "Video Completed?",
+      "type": "n8n-nodes-base.if",
+      "position": [
+        21696,
+        3328
+      ],
+      "typeVersion": 2.2
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "version": 2,
+            "leftValue": "",
+            "caseSensitive": true,
+            "typeValidation": "strict"
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "check-video-failed",
+              "operator": {
+                "name": "filter.operator.equals",
+                "type": "string",
+                "operation": "equals"
+              },
+              "leftValue": "={{ $json.data.status }}",
+              "rightValue": "failed"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "2697770c-ffe8-481f-81d8-414a585a3bb4",
+      "name": "Video Failed?",
+      "type": "n8n-nodes-base.if",
+      "position": [
+        21920,
+        3424
+      ],
+      "typeVersion": 2.2
+    },
+    {
+      "parameters": {
+        "amount": 60
+      },
+      "id": "afc91075-b142-4e3e-8190-cc6b91ac30b9",
+      "name": "Retry Wait (Video)",
+      "type": "n8n-nodes-base.wait",
+      "position": [
+        22144,
+        3328
+      ],
+      "webhookId": "retry-video-poll",
+      "typeVersion": 1.1
+    },
+    {
+      "parameters": {
+        "jsCode": "const videoData = $('Poll Video Status').item.json;\nconst chatId = $('Merge Inputs').first().json.chat_id;\n\n// Get camera preset name from AI Camera Selector\nlet cameraPreset = 'Auto';\ntry {\n  cameraPreset = $('AI Camera Selector').first().json.camera_preset_name || 'Auto';\n} catch (e) {\n  cameraPreset = 'Auto';\n}\n\n// Try multiple possible paths for video URL in PiAPI/Kling response\nlet videoUrl = null;\nconst data = videoData.data;\nconst output = data?.output;\n\nif (output) {\n  // Path 0: Kling 3.0 format - output.video is a direct URL string\n  if (typeof output.video === 'string' && output.video.length > 0) {\n    videoUrl = output.video;\n  }\n  // Path 1: Kling 2.x format - works[0].video.resource\n  else if (output.works && output.works[0]?.video?.resource) {\n    videoUrl = output.works[0].video.resource;\n  }\n  // Path 2: Direct video_url\n  else if (output.video_url) {\n    videoUrl = output.video_url;\n  }\n  // Path 3: Kling format - works[0].video.resource_list[0].resource\n  else if (output.works && output.works[0]?.video?.resource_list?.[0]?.resource) {\n    videoUrl = output.works[0].video.resource_list[0].resource;\n  }\n  // Path 4: works[0].video.url\n  else if (output.works && output.works[0]?.video?.url) {\n    videoUrl = output.works[0].video.url;\n  }\n  // Path 5: video.resource directly\n  else if (output.video?.resource) {\n    videoUrl = output.video.resource;\n  }\n  // Path 6: video.url directly\n  else if (output.video?.url) {\n    videoUrl = output.video.url;\n  }\n  // Path 7: videos array\n  else if (output.videos && output.videos[0]) {\n    videoUrl = output.videos[0].url || output.videos[0].resource || output.videos[0];\n  }\n}\n\nreturn {\n  json: {\n    chat_id: chatId,\n    video_url: videoUrl || 'Video URL not found',\n    status: videoUrl ? 'success' : 'error',\n    duration: data?.input?.duration || 8,\n    task_id: data?.task_id,\n    camera_preset: cameraPreset\n  }\n};"
+      },
+      "id": "fd32526b-b730-4d19-bcd3-d6600e9c1c6c",
+      "name": "Extract Video URL",
+      "type": "n8n-nodes-base.code",
+      "position": [
+        21920,
+        3136
+      ],
+      "typeVersion": 2
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chat_id }}",
+        "text": "={{ $json.status === 'success' ? '🎉 <b>Your car video is ready!</b>\\n\\n🎬 Duration: ' + $json.duration + ' seconds\\n📐 Format: 9:16 (Social Media Ready)\\n🎥 Camera: ' + ($json.camera_preset || 'Auto') + '\\n\\n👆 <b>Tap to watch & download:</b>\\n<a href=\"' + $json.video_url + '\">📥 Download Video</a>\\n\\n✨ Perfect for TikTok, Instagram Reels, and YouTube Shorts!' : '⚠️ Video completed but URL extraction failed.\\n\\nPlease try again or contact support.' }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "disable_web_page_preview": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "id": "c9e5a10a-9d36-4762-978c-f06ba04cac0f",
+      "name": "Send Video Success",
+      "type": "n8n-nodes-base.telegram",
+      "position": [
+        22144,
+        3136
+      ],
+      "typeVersion": 1.2,
+      "webhookId": "5a81e2aa-931b-4ed8-b574-35b6ced6f6b7",
+      "credentials": {
+        "telegramApi": {
+          "id": "KaKxD7TG9aN3fuUI",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ success: true, video_url: $json.video_url, duration: $json.duration }) }}",
+        "options": {}
+      },
+      "id": "2a78d6a0-7f55-45e7-afb9-ba2f2075d84d",
+      "name": "Respond Webhook (Success)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "position": [
+        17440,
+        2912
+      ],
+      "typeVersion": 1.1
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Merge Inputs').item.json.chat_id }}",
+        "text": "=❌ Video generation failed.\n\nError: {{ $json.data.error?.message || 'Unknown error occurred' }}\n\nPlease try again with a different image or prompt.",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "id": "e4b1ab35-5d37-4ca9-a1c3-0e6aef52e94d",
+      "name": "Send Error Message",
+      "type": "n8n-nodes-base.telegram",
+      "position": [
+        22144,
+        3520
+      ],
+      "typeVersion": 1.2,
+      "webhookId": "f2e85071-5cf2-43a2-979d-de113359ca0a",
+      "credentials": {
+        "telegramApi": {
+          "id": "KaKxD7TG9aN3fuUI",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ success: false, error: $json.data.error?.message || 'Video generation failed' }) }}",
+        "options": {}
+      },
+      "id": "288d4519-6779-4640-8b65-813faab51746",
+      "name": "Respond Webhook (Error)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "position": [
+        17440,
+        4768
+      ],
+      "typeVersion": 1.1
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "version": 2,
+            "leftValue": "",
+            "caseSensitive": true,
+            "typeValidation": "strict"
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "check-image-failed",
+              "operator": {
+                "name": "filter.operator.equals",
+                "type": "string",
+                "operation": "equals"
+              },
+              "leftValue": "={{ $json.data.status }}",
+              "rightValue": "failed"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "4e6ace52-822d-4bdb-9421-532ebe3c5ccf",
+      "name": "Image Generation Failed?",
+      "type": "n8n-nodes-base.if",
+      "position": [
+        19904,
+        3936
+      ],
+      "typeVersion": 2.2
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Merge Inputs').item.json.chat_id }}",
+        "text": "=❌ Image generation failed.\n\nError: {{ $json.data.error?.message || 'Could not generate image from prompt' }}\n\nPlease try providing your own image.",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "id": "09e36fbc-cbff-461b-a035-68f2136d9e34",
+      "name": "Send Image Generation Error",
+      "type": "n8n-nodes-base.telegram",
+      "position": [
+        20128,
+        4032
+      ],
+      "typeVersion": 1.2,
+      "webhookId": "d5182e8c-04b5-4fe4-b4ca-efbb053a9510",
+      "credentials": {
+        "telegramApi": {
+          "id": "KaKxD7TG9aN3fuUI",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ status: 'processing', message: 'Video generation started' }) }}",
+        "options": {}
+      },
+      "id": "4bfc63b2-9724-444a-9fcc-ad74296865c7",
+      "name": "Respond Webhook Immediately",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "position": [
+        17888,
+        3984
+      ],
+      "typeVersion": 1.1
+    },
+    {
+      "parameters": {
+        "jsCode": "// Track LoRA image polling retry count\nconst staticData = $getWorkflowStaticData('global');\nconst key = 'lora_image_retries_' + $('Merge Inputs').item.json.chat_id;\nstaticData[key] = (staticData[key] || 0) + 1;\nconst retryCount = staticData[key];\nconst maxRetries = 6;\n\nif (retryCount > maxRetries) {\n  // Reset counter and signal timeout\n  delete staticData[key];\n  return { json: { timeout: true, retries: retryCount - 1, chat_id: $('Merge Inputs').item.json.chat_id } };\n}\n\nreturn { json: { timeout: false, retries: retryCount, chat_id: $('Merge Inputs').item.json.chat_id } };"
+      },
+      "id": "04344bd6-4462-4fb2-9ee8-0fc18065f423",
+      "name": "LoRA Image Retry Counter",
+      "type": "n8n-nodes-base.code",
+      "position": [
+        19904,
+        3408
+      ],
+      "typeVersion": 2
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "version": 2,
+            "leftValue": "",
+            "caseSensitive": true,
+            "typeValidation": "loose"
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "check-lora-timeout",
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              },
+              "leftValue": "={{ $json.timeout }}",
+              "rightValue": ""
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "aee0a4cb-f818-4700-862e-5c6f08d2d198",
+      "name": "LoRA Image Timed Out?",
+      "type": "n8n-nodes-base.if",
+      "position": [
+        20128,
+        3472
+      ],
+      "typeVersion": 2.2
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chat_id }}",
+        "text": "=⏱️ LoRA image generation timed out after {{ $json.retries }} attempts.\n\nThe AI image service is taking too long. Please try again later.",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "id": "ae704d50-3802-47d3-83bb-6fc8928b972d",
+      "name": "Send LoRA Timeout Error",
+      "type": "n8n-nodes-base.telegram",
+      "position": [
+        20352,
+        3472
+      ],
+      "typeVersion": 1.2,
+      "webhookId": "ebe0778d-eaed-4836-b2cb-9e3ca3e67603",
+      "credentials": {
+        "telegramApi": {
+          "id": "KaKxD7TG9aN3fuUI",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Track no-LoRA image polling retry count\nconst staticData = $getWorkflowStaticData('global');\nconst key = 'image_retries_' + $('Merge Inputs').item.json.chat_id;\nstaticData[key] = (staticData[key] || 0) + 1;\nconst retryCount = staticData[key];\nconst maxRetries = 6;\n\nif (retryCount > maxRetries) {\n  // Reset counter and signal timeout\n  delete staticData[key];\n  return { json: { timeout: true, retries: retryCount - 1, chat_id: $('Merge Inputs').item.json.chat_id } };\n}\n\nreturn { json: { timeout: false, retries: retryCount, chat_id: $('Merge Inputs').item.json.chat_id } };"
+      },
+      "id": "aba5d041-e449-4889-ab6a-fcbcdf29a531",
+      "name": "Image Retry Counter",
+      "type": "n8n-nodes-base.code",
+      "position": [
+        20352,
+        3840
+      ],
+      "typeVersion": 2
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "version": 2,
+            "leftValue": "",
+            "caseSensitive": true,
+            "typeValidation": "loose"
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "check-image-timeout",
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              },
+              "leftValue": "={{ $json.timeout }}",
+              "rightValue": ""
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "4f642e4a-c8d7-4be3-861e-0e7d3fbd1a9c",
+      "name": "Image Timed Out?",
+      "type": "n8n-nodes-base.if",
+      "position": [
+        20576,
+        4000
+      ],
+      "typeVersion": 2.2
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chat_id }}",
+        "text": "=⏱️ Image generation timed out after {{ $json.retries }} attempts.\n\nThe AI image service is taking too long. Please try again later or provide your own image.",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "id": "fa7af435-0057-4cd4-b679-d37203f39828",
+      "name": "Send Image Timeout Error",
+      "type": "n8n-nodes-base.telegram",
+      "position": [
+        20800,
+        4000
+      ],
+      "typeVersion": 1.2,
+      "webhookId": "62e3eb81-7f28-45bb-a0a5-bf84faec371d",
+      "credentials": {
+        "telegramApi": {
+          "id": "KaKxD7TG9aN3fuUI",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Track video polling retry count\nconst staticData = $getWorkflowStaticData('global');\nconst key = 'video_retries_' + $('Merge Inputs').item.json.chat_id;\nstaticData[key] = (staticData[key] || 0) + 1;\nconst retryCount = staticData[key];\nconst maxRetries = 12;\n\nif (retryCount > maxRetries) {\n  // Reset counter and signal timeout\n  delete staticData[key];\n  return { json: { timeout: true, retries: retryCount - 1, chat_id: $('Merge Inputs').item.json.chat_id } };\n}\n\nreturn { json: { timeout: false, retries: retryCount, chat_id: $('Merge Inputs').item.json.chat_id } };"
+      },
+      "id": "3b69210b-f1f1-4c5f-9a70-29723a9ed492",
+      "name": "Video Retry Counter",
+      "type": "n8n-nodes-base.code",
+      "position": [
+        22368,
+        3328
+      ],
+      "typeVersion": 2
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "version": 2,
+            "leftValue": "",
+            "caseSensitive": true,
+            "typeValidation": "loose"
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "check-video-timeout",
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              },
+              "leftValue": "={{ $json.timeout }}",
+              "rightValue": ""
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "de8d14f7-8e13-4850-a5c8-23d991290036",
+      "name": "Video Timed Out?",
+      "type": "n8n-nodes-base.if",
+      "position": [
+        22592,
+        3504
+      ],
+      "typeVersion": 2.2
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chat_id }}",
+        "text": "=⏱️ Video generation timed out after {{ $json.retries }} attempts.\n\nThe video service is taking too long. Please try again later.",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "id": "f4d4164b-750c-4028-8326-671fe740045b",
+      "name": "Send Video Timeout Error",
+      "type": "n8n-nodes-base.telegram",
+      "position": [
+        22816,
+        3504
+      ],
+      "typeVersion": 1.2,
+      "webhookId": "9433a226-8ba6-4570-9bdc-504a0fcc4f4e",
+      "credentials": {
+        "telegramApi": {
+          "id": "KaKxD7TG9aN3fuUI",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// AI Camera Selector - analyzes the scene prompt and picks the best cinematic camera movement\n// IMPORTANT: Values are kept conservative (-3 to 3 range) so the full car stays in frame at all times.\n// Kling camera_control config values range from -10 to 10. We use gentle values to avoid cropping the car.\nconst prompt = ($json.original_prompt || $json.motion_prompt || '').toLowerCase();\n\n// Camera presets - 6 cinematic styles (conservative values to keep full car visible)\nconst presets = {\n  orbit:  { horizontal: -2, vertical: 0, pan: -3, tilt: 1,  roll: 0, zoom: 0,  name: 'Slow Orbit' },\n  hero:   { horizontal: 0,  vertical: 1, pan: 0,  tilt: 2,  roll: 0, zoom: 2,  name: 'Hero Shot' },\n  reveal: { horizontal: 0,  vertical: 0, pan: 2,  tilt: 0,  roll: 0, zoom: -3, name: 'Pull-Back Reveal' },\n  drift:  { horizontal: 2,  vertical: 0, pan: 1,  tilt: 0,  roll: 0, zoom: 0,  name: 'Gentle Drift' },\n  crane:  { horizontal: 0,  vertical: -2,pan: 0,  tilt: -2, roll: 0, zoom: 1,  name: 'Crane Down' },\n  dutch:  { horizontal: -1, vertical: 0, pan: -1, tilt: 1,  roll: 2, zoom: 0,  name: 'Dutch Angle' }\n};\n\n// 1. Check for explicit camera tag in prompt: [orbit], [hero], etc.\nconst tagMatch = prompt.match(/\\[(orbit|hero|reveal|drift|crane|dutch)\\]/i);\nlet selectedPreset = null;\nlet cleanPrompt = $json.original_prompt || '';\n\nif (tagMatch) {\n  selectedPreset = presets[tagMatch[1].toLowerCase()];\n  cleanPrompt = cleanPrompt.replace(/\\[(orbit|hero|reveal|drift|crane|dutch)\\]/i, '').trim();\n}\n\n// 2. If no explicit tag, auto-detect best camera from scene keywords\nif (!selectedPreset) {\n  // REVEAL - enclosed spaces, interiors, close-up details, showrooms\n  if (prompt.match(/barn|garage|warehouse|tunnel|cave|indoor|inside|enclosed|detail|close.?up|headlight|badge|wheel|interior|showroom|spotlight|studio|exhibit|display|hangar|shed|basement|attic|parking.?structure|under.?bridge/)) {\n    selectedPreset = presets.reveal;\n  }\n  // CRANE - aerial, top-down, nature, winter, wide landscapes\n  else if (prompt.match(/aerial|drone|above|top.?down|forest|snow|tree|overhead|bird.?eye|rooftop|parking.?lot|frozen|ice|winter|blizzard|field|meadow|valley|canyon|cliff|hilltop|plateau|vineyard|lavender|countryside|farm/)) {\n    selectedPreset = presets.crane;\n  }\n  // HERO - aggressive, sporty, powerful, confrontational\n  else if (prompt.match(/aggressive|front|low.?angle|muscle|sport|race|track|power|menacing|head.?on|facing|supercar|hyper.?car|lambo|ferrari|wide.?body|exhaust|turbo|stance|slammed|modified|tuned|drag|burnout|launch/)) {\n    selectedPreset = presets.hero;\n  }\n  // DUTCH - neon, cyberpunk, underground, edgy urban\n  else if (prompt.match(/neon|cyberpunk|underground|alley|graffiti|edgy|raw|gritty|punk|dystopian|blade.?runner|retro.?wave|synth.?wave|vapor.?wave|led|glow|futuristic|sci.?fi|matrix|tron/)) {\n    selectedPreset = presets.dutch;\n  }\n  // DRIFT - moody, weather, calm, water, soft light, atmospheric\n  else if (prompt.match(/fog|mist|rain|drizzle|moody|calm|serene|peaceful|beach|shore|lakeside|soft|gentle|morning|dusk|twilight|overcast|cloudy|storm|thunder|wet|puddle|reflection|dew|haze|smoke|steam|harbor|dock|pier|river|creek|waterfall|ocean|wave/)) {\n    selectedPreset = presets.drift;\n  }\n  // ORBIT - night scenes (without neon/cyberpunk), city, highway, general outdoor\n  else if (prompt.match(/night|dark|moonlight|starlight|city|urban|street|highway|road|bridge|downtown|skyline|building|skyscraper|sunset|sunrise|golden.?hour|mountain|desert|sand|dune|sahara|savanna|outback|volcano|tropical|palm|island|garden|park|plaza|fountain|monument|castle|mansion|estate|mansion|luxury/)) {\n    selectedPreset = presets.orbit;\n  }\n  // DEFAULT - orbit is the safest all-purpose cinematic movement\n  else {\n    selectedPreset = presets.orbit;\n  }\n}\n\n// Build a short, motion-focused prompt for Kling video generation\n// Kling works best with: [Scene] + [Motion/Action] + [Camera style] + [Atmosphere]\nconst originalPrompt = cleanPrompt || $json.original_prompt || '';\nconst klingPrompt = `${originalPrompt}, cinematic ${selectedPreset.name.toLowerCase()} camera movement, smooth natural motion, photorealistic`;\n\nreturn {\n  json: {\n    ...$json,\n    original_prompt: originalPrompt,\n    motion_prompt: $json.motion_prompt || originalPrompt,\n    kling_prompt: klingPrompt,\n    camera_horizontal: selectedPreset.horizontal,\n    camera_vertical: selectedPreset.vertical,\n    camera_pan: selectedPreset.pan,\n    camera_tilt: selectedPreset.tilt,\n    camera_roll: selectedPreset.roll,\n    camera_zoom: selectedPreset.zoom,\n    camera_preset_name: selectedPreset.name\n  }\n};"
+      },
+      "id": "12ecb43d-1cd9-4b84-8238-0df4c2fb9fc7",
+      "name": "AI Camera Selector",
+      "type": "n8n-nodes-base.code",
+      "position": [
+        20352,
+        3264
+      ],
+      "typeVersion": 2
+    },
+    {
+      "parameters": {
+        "jsCode": "// Check if the Kling API call returned an error (continueOnFail catches it)\nconst item = $input.first().json;\nconst chatId = $('Merge Inputs').first().json.chat_id;\n\n// Check for n8n error fields (set by continueOnFail)\nconst hasError = !!item.error || !!item.errorMessage;\n\n// Check for PiAPI-level error in response body\nconst apiError = item.error?.message || item.errorMessage || '';\nconst rawError = item.error?.raw_message || item.errorDescription || JSON.stringify(item.error || '');\n\n// Detect billing/credit-specific errors\nconst isBillingError = rawError.toLowerCase().includes('credit') ||\n  rawError.toLowerCase().includes('quota') ||\n  rawError.toLowerCase().includes('balance') ||\n  rawError.toLowerCase().includes('billing') ||\n  rawError.toLowerCase().includes('payment') ||\n  rawError.toLowerCase().includes('insufficient') ||\n  rawError.toLowerCase().includes('not enough');\n\n// Detect other known API errors\nconst isPreprocessError = rawError.toLowerCase().includes('preprocess');\nconst isRateLimitError = rawError.toLowerCase().includes('rate limit') || rawError.toLowerCase().includes('too many');\n\nlet errorType = 'unknown';\nlet friendlyMessage = '';\n\nif (isBillingError) {\n  errorType = 'billing';\n  friendlyMessage = '💳 PiAPI account has insufficient credits/quota.\\n\\nPlease top up your PiAPI account balance to continue generating videos.\\n\\nDashboard: https://piapi.ai';\n} else if (isRateLimitError) {\n  errorType = 'rate_limit';\n  friendlyMessage = '⏳ API rate limit reached. Too many requests.\\n\\nPlease wait a few minutes and try again.';\n} else if (isPreprocessError) {\n  errorType = 'preprocess';\n  friendlyMessage = '⚙️ Kling preprocessing failed.\\n\\nThe image or prompt may not be compatible. Try a different image or simplify your prompt.';\n} else if (hasError) {\n  errorType = 'api_error';\n  friendlyMessage = `❌ Kling API error:\\n${apiError || rawError || 'Unknown error'}\\n\\nPlease try again later.`;\n}\n\nreturn {\n  json: {\n    has_error: hasError,\n    error_type: errorType,\n    friendly_message: friendlyMessage,\n    raw_error: rawError,\n    chat_id: chatId,\n    // Pass through original data for success path\n    task_id: item.data?.task_id,\n    original_response: item\n  }\n};"
+      },
+      "id": "21ef2952-4063-4f76-b238-220608b6c495",
+      "name": "Check Kling API Response",
+      "type": "n8n-nodes-base.code",
+      "position": [
+        20800,
+        3264
+      ],
+      "typeVersion": 2
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "version": 2,
+            "leftValue": "",
+            "caseSensitive": true,
+            "typeValidation": "loose"
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "check-kling-error",
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              },
+              "leftValue": "={{ $json.has_error }}",
+              "rightValue": ""
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "b06a4e45-1621-4112-8ae6-89f1ab748af1",
+      "name": "Kling API Error?",
+      "type": "n8n-nodes-base.if",
+      "position": [
+        21024,
+        3264
+      ],
+      "typeVersion": 2.2
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chat_id }}",
+        "text": "={{ $json.friendly_message }}\n\n🔍 Error type: {{ $json.error_type }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "id": "b149ab33-e2ac-4ff6-8914-1391c338fe0e",
+      "name": "Send Billing/API Error",
+      "type": "n8n-nodes-base.telegram",
+      "position": [
+        21248,
+        3216
+      ],
+      "typeVersion": 1.2,
+      "webhookId": "043b8eb4-e132-4fb6-a576-0df545d55e9f",
+      "credentials": {
+        "telegramApi": {
+          "id": "KaKxD7TG9aN3fuUI",
+          "name": "Telegram account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Webhook Trigger": {
+      "main": [
+        [
+          {
+            "node": "Parse Webhook Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Telegram Trigger": {
+      "main": [
+        [
+          {
+            "node": "Extract Params (Telegram)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Webhook Input": {
+      "main": [
+        [
+          {
+            "node": "Merge Inputs",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Respond Webhook Immediately",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Params (Telegram)": {
+      "main": [
+        [
+          {
+            "node": "Merge Inputs",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Merge Inputs": {
+      "main": [
+        [
+          {
+            "node": "Send Processing Acknowledgment",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Processing Acknowledgment": {
+      "main": [
+        [
+          {
+            "node": "Needs Image Generation?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Needs Image Generation?": {
+      "main": [
+        [
+          {
+            "node": "Has Trained LoRA?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Pass Through Image Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has Trained LoRA?": {
+      "main": [
+        [
+          {
+            "node": "Generate Flux Image (with LoRA)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Generate Flux Image (no LoRA)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Flux Image (with LoRA)": {
+      "main": [
+        [
+          {
+            "node": "Wait for LoRA Image",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Flux Image (no LoRA)": {
+      "main": [
+        [
+          {
+            "node": "Wait for Image Generation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait for LoRA Image": {
+      "main": [
+        [
+          {
+            "node": "Poll LoRA Image Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Poll LoRA Image Status": {
+      "main": [
+        [
+          {
+            "node": "LoRA Image Ready?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "LoRA Image Ready?": {
+      "main": [
+        [
+          {
+            "node": "Get LoRA Image Result",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Retry Wait (LoRA Image)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get LoRA Image Result": {
+      "main": [
+        [
+          {
+            "node": "Extract LoRA Image URL",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract LoRA Image URL": {
+      "main": [
+        [
+          {
+            "node": "Merge Image Generation Paths",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Retry Wait (LoRA Image)": {
+      "main": [
+        [
+          {
+            "node": "LoRA Image Retry Counter",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait for Image Generation": {
+      "main": [
+        [
+          {
+            "node": "Poll Image Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Poll Image Status": {
+      "main": [
+        [
+          {
+            "node": "Image Ready?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Image Ready?": {
+      "main": [
+        [
+          {
+            "node": "Prepare Video Generation Data",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Image Generation Failed?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Retry Wait (Image)": {
+      "main": [
+        [
+          {
+            "node": "Image Retry Counter",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge Image Generation Paths": {
+      "main": [
+        [
+          {
+            "node": "AI Camera Selector",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Video Generation Data": {
+      "main": [
+        [
+          {
+            "node": "Merge Image Generation Paths",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Pass Through Image Data": {
+      "main": [
+        [
+          {
+            "node": "AI Camera Selector",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Kling 2.6 Pro Video Generation": {
+      "main": [
+        [
+          {
+            "node": "Check Kling API Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait for Video (5 min)": {
+      "main": [
+        [
+          {
+            "node": "Poll Video Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Poll Video Status": {
+      "main": [
+        [
+          {
+            "node": "Video Completed?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Video Completed?": {
+      "main": [
+        [
+          {
+            "node": "Extract Video URL",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Video Failed?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Video Failed?": {
+      "main": [
+        [
+          {
+            "node": "Send Error Message",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Retry Wait (Video)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Retry Wait (Video)": {
+      "main": [
+        [
+          {
+            "node": "Video Retry Counter",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Video URL": {
+      "main": [
+        [
+          {
+            "node": "Send Video Success",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Image Generation Failed?": {
+      "main": [
+        [
+          {
+            "node": "Send Image Generation Error",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Retry Wait (Image)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "LoRA Image Retry Counter": {
+      "main": [
+        [
+          {
+            "node": "LoRA Image Timed Out?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "LoRA Image Timed Out?": {
+      "main": [
+        [
+          {
+            "node": "Send LoRA Timeout Error",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Poll LoRA Image Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Image Retry Counter": {
+      "main": [
+        [
+          {
+            "node": "Image Timed Out?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Image Timed Out?": {
+      "main": [
+        [
+          {
+            "node": "Send Image Timeout Error",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Poll Image Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Video Retry Counter": {
+      "main": [
+        [
+          {
+            "node": "Video Timed Out?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Video Timed Out?": {
+      "main": [
+        [
+          {
+            "node": "Send Video Timeout Error",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Poll Video Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Camera Selector": {
+      "main": [
+        [
+          {
+            "node": "Kling 2.6 Pro Video Generation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Kling API Response": {
+      "main": [
+        [
+          {
+            "node": "Kling API Error?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Kling API Error?": {
+      "main": [
+        [
+          {
+            "node": "Send Billing/API Error",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Wait for Video (5 min)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "f7a0a542fa46301c636edeaf16ebb29121ab8f76e872169d190b280457bef485"
+  }
+}

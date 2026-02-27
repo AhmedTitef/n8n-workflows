@@ -1,0 +1,1905 @@
+{
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Flux LoRA Training & Image Generation\n\n**Entry Points:**\n1. Telegram Trigger (standalone use)\n2. Webhook Trigger (called by master controller)\n\n**Commands:**\n- `train lora` + 5-20 photos\n- `generate image [prompt]`",
+        "height": 280,
+        "width": 400,
+        "color": 4
+      },
+      "id": "564026f9-272b-42e9-8381-22d7a408e660",
+      "name": "Workflow Info",
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        -30192,
+        8768
+      ],
+      "typeVersion": 1
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "flux-lora-training-complete",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "cb1a2f3e-8d9c-4b5a-a7e6-1f2d3c4b5a6e",
+      "name": "Fal.ai Training Callback",
+      "type": "n8n-nodes-base.webhook",
+      "position": [
+        -24336,
+        8400
+      ],
+      "webhookId": "fal-training-callback",
+      "typeVersion": 2
+    },
+    {
+      "parameters": {
+        "jsCode": "const query = $input.first().json.query || {};\nconst body = $input.first().json.body || {};\n\nconst chatId = query.chatId || '';\nconst triggerWord = query.triggerWord || '';\nconst loraDisplayName = query.loraDisplayName || 'My Car';\nconst loraNormalizedName = query.loraNormalizedName || 'my_car';\n\nconst status = body.status || 'UNKNOWN';\nconst payload = body.payload || {};\n\nif (status === 'ERROR') {\n  return [{\n    json: {\n      success: false,\n      chatId,\n      triggerWord,\n      loraDisplayName,\n      loraNormalizedName,\n      error: body.error || 'Training failed'\n    }\n  }];\n}\n\nconst loraUrl = payload.diffusers_lora_file?.url || null;\n\nif (!loraUrl) {\n  return [{\n    json: {\n      success: false,\n      chatId,\n      triggerWord,\n      loraDisplayName,\n      loraNormalizedName,\n      error: 'No LoRA file URL found in training result'\n    }\n  }];\n}\n\nconst loraFileName = `${triggerWord}_flux_lora.safetensors`;\n\nreturn [{\n  json: {\n    success: true,\n    chatId,\n    triggerWord,\n    loraUrl,\n    loraFileName,\n    loraDisplayName,\n    loraNormalizedName,\n    trainedAt: new Date().toISOString(),\n    trainingResult: payload\n  }\n}];"
+      },
+      "id": "d2e3f4a5-6b7c-8d9e-0f1a-2b3c4d5e6f7a",
+      "name": "Process Training Callback",
+      "type": "n8n-nodes-base.code",
+      "position": [
+        -24112,
+        8400
+      ],
+      "typeVersion": 2
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "version": 2,
+            "caseSensitive": true,
+            "typeValidation": "loose"
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "check-success",
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              },
+              "leftValue": "={{ $json.success }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "e3f4a5b6-7c8d-9e0f-1a2b-3c4d5e6f7a8b",
+      "name": "Training Callback Success?",
+      "type": "n8n-nodes-base.if",
+      "position": [
+        -23888,
+        8400
+      ],
+      "typeVersion": 2.2
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chatId }}",
+        "text": "=✅ **LoRA Training Complete!**\n\n🚗 **{{ $json.loraDisplayName }}** is ready!\n📁 File: `{{ $json.loraFileName }}`\n🎯 Trigger word: `{{ $json.triggerWord }}`\n\n🎬 You can now create videos!\nType: `animate video driving fast`",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "Markdown"
+        }
+      },
+      "id": "a1b2c3d4-5e6f-7a8b-9c0d-1e2f3a4b5c6d",
+      "name": "Send Callback Training Success",
+      "type": "n8n-nodes-base.telegram",
+      "position": [
+        -23664,
+        8304
+      ],
+      "typeVersion": 1.2,
+      "webhookId": "cb-training-success-tg",
+      "credentials": {
+        "telegramApi": {
+          "id": "KaKxD7TG9aN3fuUI",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "1Sf6dnsVZF2cocirmQTevErOEGLkzcFER2IxjjQLuQg0"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "loras_sheet_template"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "chatId": "={{ $json.chatId }}",
+            "normalizedName": "={{ $json.loraNormalizedName }}",
+            "displayName": "={{ $json.loraDisplayName }}",
+            "loraUrl": "={{ $json.loraUrl }}",
+            "triggerWord": "={{ $json.triggerWord }}",
+            "trainedAt": "={{ $json.trainedAt || new Date().toISOString() }}"
+          },
+          "schema": [
+            {"id": "chatId", "displayName": "chatId", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": true},
+            {"id": "normalizedName", "displayName": "normalizedName", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": true},
+            {"id": "displayName", "displayName": "displayName", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": true},
+            {"id": "loraUrl", "displayName": "loraUrl", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": true},
+            {"id": "triggerWord", "displayName": "triggerWord", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": true},
+            {"id": "trainedAt", "displayName": "trainedAt", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": true}
+          ]
+        },
+        "options": {}
+      },
+      "id": "b2c3d4e5-6f7a-8b9c-0d1e-2f3a4b5c6d7e",
+      "name": "Save LoRA to Sheet (Callback)",
+      "type": "n8n-nodes-base.googleSheets",
+      "position": [
+        -23664,
+        8496
+      ],
+      "typeVersion": 4.5,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "JV3KaCeidApffn3B",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chatId }}",
+        "text": "=❌ **LoRA Training Failed**\n\nPlease try again with different images.\n\nError: {{ $json.error || 'Unknown error' }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "Markdown"
+        }
+      },
+      "id": "c3d4e5f6-7a8b-9c0d-1e2f-3a4b5c6d7e8f",
+      "name": "Send Callback Training Failed",
+      "type": "n8n-nodes-base.telegram",
+      "position": [
+        -23664,
+        8592
+      ],
+      "typeVersion": 1.2,
+      "webhookId": "cb-training-failed-tg",
+      "credentials": {
+        "telegramApi": {
+          "id": "KaKxD7TG9aN3fuUI",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "flux-lora-webhook",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "3156c41c-43d3-4c46-9d1c-0ba685824682",
+      "name": "Webhook Trigger",
+      "type": "n8n-nodes-base.webhook",
+      "position": [
+        -29712,
+        8976
+      ],
+      "webhookId": "flux-lora-webhook-entry",
+      "typeVersion": 2
+    },
+    {
+      "parameters": {
+        "updates": [
+          "message"
+        ],
+        "additionalFields": {}
+      },
+      "id": "a4f27599-9347-4e51-99c2-beaa7d258edc",
+      "name": "Telegram Trigger",
+      "type": "n8n-nodes-base.telegramTrigger",
+      "position": [
+        -29488,
+        9168
+      ],
+      "webhookId": "telegram-flux-lora-controller",
+      "typeVersion": 1.2,
+      "credentials": {
+        "telegramApi": {
+          "id": "KaKxD7TG9aN3fuUI",
+          "name": "Telegram account"
+        }
+      },
+      "disabled": true
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = $input.first().json.body || $input.first().json;\n\nconst chatId = body.chatId || body.chat_id;\nconst commandType = body.commandType || body.command_type;\nconst prompt = body.prompt || '';\nconst photos = body.photos || [];\nconst photoCount = body.photoCount || photos.length || 0;\nconst stagingFolderId = body.stagingFolderId || '';\nconst originalMessage = body.originalMessage || body.message || {};\n\nconst loraDisplayName = body.loraDisplayName || body.lora_display_name || 'My Car';\nconst loraNormalizedName = body.loraNormalizedName || body.lora_normalized_name || 'my_car';\nconst loraUrl = body.loraUrl || '';\nconst triggerWord = body.triggerWord || '';\nconst hasTrainedLora = body.hasTrainedLora === true || (loraUrl && loraUrl.length > 0);\n\nconst photosFromDrive = stagingFolderId && stagingFolderId.length > 0;\n\nreturn [{\n  json: {\n    commandType,\n    prompt,\n    chatId,\n    photos,\n    photoCount,\n    hasPhotos: photoCount > 0 || photosFromDrive,\n    stagingFolderId,\n    photosFromDrive,\n    loraDisplayName,\n    loraNormalizedName,\n    loraUrl,\n    triggerWord,\n    hasTrainedLora,\n    originalMessage,\n    source: 'webhook',\n    timestamp: new Date().toISOString()\n  }\n}];"
+      },
+      "id": "bc28b9be-6b44-4054-b562-d8768827eb7f",
+      "name": "Parse Webhook Input",
+      "type": "n8n-nodes-base.code",
+      "position": [
+        -29488,
+        8976
+      ],
+      "typeVersion": 2
+    },
+    {
+      "parameters": {
+        "jsCode": "const message = $input.first().json.message || {};\nconst text = (message.text || message.caption || '').trim();\nconst textLower = text.toLowerCase();\nconst chatId = message.chat?.id || message.from?.id;\nconst photos = message.photo || [];\n\nlet commandType = 'unknown';\nlet prompt = '';\nlet requestedLora = '';\n\nif (textLower.includes('train lora') || textLower.includes('train_lora')) {\n  commandType = 'train_lora';\n} else if (textLower.includes('generate image') || textLower.includes('generate_image')) {\n  commandType = 'generate_image';\n  const afterCmd = text.replace(/generate[_ ]?image\\s*/i, '').trim();\n  const parts = afterCmd.split(/\\s+/);\n  if (parts.length > 1 && /^[a-z0-9]+_[a-z0-9_]+$/i.test(parts[0])) {\n    requestedLora = parts[0].toLowerCase();\n    prompt = parts.slice(1).join(' ');\n  } else {\n    prompt = afterCmd;\n  }\n} else if (textLower === 'help' || textLower === '/start') {\n  commandType = 'help';\n}\n\nreturn [{\n  json: {\n    commandType,\n    prompt,\n    requestedLora,\n    chatId,\n    photos,\n    photoCount: photos.length,\n    hasPhotos: photos.length > 0,\n    originalMessage: message,\n    source: 'telegram',\n    timestamp: new Date().toISOString()\n  }\n}];"
+      },
+      "id": "9310cd7b-240d-4755-b4f8-5db3b4010e23",
+      "name": "Parse Telegram Message",
+      "type": "n8n-nodes-base.code",
+      "position": [
+        -29264,
+        9168
+      ],
+      "typeVersion": 2
+    },
+    {
+      "parameters": {},
+      "id": "e2edd442-41a8-472d-810e-c3d8b45fb205",
+      "name": "Merge Inputs",
+      "type": "n8n-nodes-base.merge",
+      "position": [
+        -29040,
+        9072
+      ],
+      "typeVersion": 2.1
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ success: true, status: 'processing', message: 'Training job started. You will receive a Telegram notification when complete.' }) }}",
+        "options": {}
+      },
+      "id": "3649ea6d-efc6-4d6c-82d6-4a6e8a7ce671",
+      "name": "Respond Immediately (Ack)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "position": [
+        -29264,
+        8976
+      ],
+      "typeVersion": 1.1
+    },
+    {
+      "parameters": {
+        "dataType": "string",
+        "value1": "={{ $json.commandType }}",
+        "rules": {
+          "rules": [
+            {
+              "value2": "train_lora"
+            },
+            {
+              "value2": "generate_image"
+            },
+            {
+              "value2": "help"
+            }
+          ]
+        },
+        "fallbackOutput": 2
+      },
+      "id": "4e7d3544-824f-4d44-8906-1b544a327f99",
+      "name": "Route Command",
+      "type": "n8n-nodes-base.switch",
+      "position": [
+        -28816,
+        9056
+      ],
+      "typeVersion": 2
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chatId }}",
+        "text": "Welcome to Flux LoRA Bot! 🎨\n\n**Commands:**\n\n📸 **Train LoRA:**\nSend `train lora` with 5-20 photos attached\n\n🖼️ **Generate Image:**\nSend `generate image [lora_name] [your prompt]`\nExample: `generate image tesla_new A red Tesla on a scenic mountain road at sunset`\n\nThe LoRA name is optional — if omitted, uses your most recently trained LoRA.\n\n💡 **Tip:** For best results, use natural environments (mountains, forests, coastal roads) to avoid AI text artifacts.\n\n⏳ Training takes ~5-15 minutes | Image gen takes ~30-60 seconds",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "Markdown"
+        }
+      },
+      "id": "889812f9-21ee-4a72-a5bd-9b8a36b85df8",
+      "name": "Send Help Message",
+      "type": "n8n-nodes-base.telegram",
+      "position": [
+        -28592,
+        8880
+      ],
+      "typeVersion": 1.2,
+      "webhookId": "4d910f3c-eece-4581-b5b1-e24175be695b",
+      "credentials": {
+        "telegramApi": {
+          "id": "KaKxD7TG9aN3fuUI",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chatId }}",
+        "text": "❓ Unknown command. Send `help` to see available commands.",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "id": "1123aa56-083a-492e-a68f-fe2381eba699",
+      "name": "Send Unknown Command",
+      "type": "n8n-nodes-base.telegram",
+      "position": [
+        -29712,
+        10920
+      ],
+      "typeVersion": 1.2,
+      "webhookId": "407d5b1a-2512-4c66-8eaf-866e4aeae5f1",
+      "credentials": {
+        "telegramApi": {
+          "id": "KaKxD7TG9aN3fuUI",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "photo-count-min",
+              "operator": {
+                "type": "number",
+                "operation": "gte"
+              },
+              "leftValue": "={{ $json.photoCount }}",
+              "rightValue": 0
+            },
+            {
+              "id": "photo-count-max",
+              "operator": {
+                "type": "number",
+                "operation": "lte"
+              },
+              "leftValue": "={{ $json.photoCount }}",
+              "rightValue": 20
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "cf916ace-ad0d-4de3-8c18-2f5bfa4d9acb",
+      "name": "Validate Photo Count (5-20)",
+      "type": "n8n-nodes-base.if",
+      "position": [
+        -28592,
+        9072
+      ],
+      "typeVersion": 2.2
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chatId }}",
+        "text": "=❌ **Invalid photo count!**\n\nYou sent {{ $json.photoCount }} photo(s).\nPlease send between 5-20 photos with the `train lora` command.",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "Markdown"
+        }
+      },
+      "id": "f755bf48-a387-4974-9664-c1cf106c80ef",
+      "name": "Send Photo Validation Error",
+      "type": "n8n-nodes-base.telegram",
+      "position": [
+        -28368,
+        9192
+      ],
+      "typeVersion": 1.2,
+      "webhookId": "22ace8bd-4ea8-4a19-9025-957b419fc228",
+      "credentials": {
+        "telegramApi": {
+          "id": "KaKxD7TG9aN3fuUI",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chatId }}",
+        "text": "=📥 **Starting LoRA Training**\n\nReceived {{ $json.photoCount }} photos.\n⏳ Downloading and processing images...",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "Markdown"
+        }
+      },
+      "id": "2a6e9ce2-4963-40f5-871d-64c0570d1039",
+      "name": "Send Training Started",
+      "type": "n8n-nodes-base.telegram",
+      "position": [
+        -28368,
+        8976
+      ],
+      "typeVersion": 1.2,
+      "webhookId": "eff165fa-197f-475b-b19a-6e125234147d",
+      "credentials": {
+        "telegramApi": {
+          "id": "KaKxD7TG9aN3fuUI",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Extract all photo file_ids\nconst inputData = $input.first().json;\nconst photos = inputData.photos || [];\nconst chatId = inputData.chatId;\n\nconst photoFileIds = photos.map((photoSizes, index) => {\n  const largest = Array.isArray(photoSizes) ? photoSizes[photoSizes.length - 1] : photoSizes;\n  return {\n    file_id: largest.file_id,\n    file_unique_id: largest.file_unique_id,\n    width: largest.width,\n    height: largest.height,\n    file_size: largest.file_size,\n    index: index\n  };\n});\n\nreturn photoFileIds.map(photo => ({\n  json: {\n    ...photo,\n    chatId,\n    totalPhotos: photoFileIds.length\n  }\n}));"
+      },
+      "id": "841280be-00a5-4988-9aa1-1323faf8d941",
+      "name": "Extract Photo IDs",
+      "type": "n8n-nodes-base.code",
+      "position": [
+        -29712,
+        10248
+      ],
+      "typeVersion": 2,
+      "disabled": true
+    },
+    {
+      "parameters": {
+        "url": "=https://api.telegram.org/bot{{ $credentials.telegramApi.accessToken }}/getFile",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "file_id",
+              "value": "={{ $json.file_id }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "fd90b784-ce71-461b-81e2-b0b8d9f0cefc",
+      "name": "Get Telegram File Path",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [
+        -29488,
+        10248
+      ],
+      "typeVersion": 4.2,
+      "disabled": true
+    },
+    {
+      "parameters": {
+        "url": "=https://api.telegram.org/file/bot{{ $credentials.telegramApi.accessToken }}/{{ $json.result.file_path }}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file"
+            }
+          }
+        }
+      },
+      "id": "ff8b3f45-50ae-4bfe-aaed-8ffca9355227",
+      "name": "Download Telegram Photo",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [
+        -29264,
+        10248
+      ],
+      "typeVersion": 4.2,
+      "disabled": true
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\nconst chatId = items[0]?.json?.chatId || $('Merge Inputs').first().json.chatId;\n\nconst processedImages = [];\nfor (let i = 0; i < items.length; i++) {\n  const item = items[i];\n  const binaryData = item.binary?.data;\n  if (binaryData) {\n    processedImages.push({\n      index: i,\n      fileName: `image_${i + 1}.${binaryData.fileExtension || 'jpg'}`,\n      mimeType: binaryData.mimeType || 'image/jpeg',\n      fileSize: binaryData.fileSize,\n      data: binaryData.data\n    });\n  }\n}\n\nreturn [{\n  json: {\n    chatId,\n    imageCount: processedImages.length,\n    images: processedImages,\n    timestamp: new Date().toISOString(),\n    triggerWord: 'mycar'\n  }\n}];"
+      },
+      "id": "334ed8f9-576d-47d3-84fa-8e57463aa9f6",
+      "name": "Collect Downloaded Photos",
+      "type": "n8n-nodes-base.code",
+      "position": [
+        -29040,
+        10248
+      ],
+      "typeVersion": 2,
+      "disabled": true
+    },
+    {
+      "parameters": {
+        "jsCode": "// Get the direct download URL from catbox.moe response\n// catbox.moe returns the URL directly as plain text: https://files.catbox.moe/abc123.zip\nconst uploadResponse = $input.first().json;\nconst mergeData = $('Merge Inputs').first().json;\nconst chatId = $('Send Training Started').first().json.chatId || mergeData.chatId;\nconst triggerWord = mergeData.loraNormalizedName || 'mycar';\nconst imageCount = $('List Drive Photos').all().length;\n\n// Get LoRA name info from Merge Inputs\nconst loraDisplayName = mergeData.loraDisplayName || 'My Car';\nconst loraNormalizedName = mergeData.loraNormalizedName || 'my_car';\n\n// catbox.moe returns URL as plain text in 'data' field when responseFormat is text\nlet zipUrl = uploadResponse.data || uploadResponse;\nif (typeof zipUrl === 'string') {\n  zipUrl = zipUrl.trim();\n}\n\nif (!zipUrl || !zipUrl.startsWith('http')) {\n  throw new Error('No valid URL returned from catbox.moe: ' + JSON.stringify(uploadResponse));\n}\n\nreturn [{\n  json: {\n    zipUrl,\n    chatId,\n    triggerWord,\n    imageCount,\n    loraDisplayName,\n    loraNormalizedName\n  }\n}];"
+      },
+      "id": "283bd92f-f82b-4bd1-93c6-bafc431b990c",
+      "name": "Get ZIP URL",
+      "type": "n8n-nodes-base.code",
+      "position": [
+        -27024,
+        8976
+      ],
+      "typeVersion": 2
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "zip-url",
+              "name": "zipUrl",
+              "type": "string",
+              "value": "={{ $json.zipUrl }}"
+            },
+            {
+              "id": "trigger-word",
+              "name": "triggerWord",
+              "type": "string",
+              "value": "={{ $json.triggerWord }}"
+            },
+            {
+              "id": "chat-id",
+              "name": "chatId",
+              "type": "string",
+              "value": "={{ $json.chatId }}"
+            },
+            {
+              "id": "image-count",
+              "name": "imageCount",
+              "type": "number",
+              "value": "={{ $json.imageCount }}"
+            },
+            {
+              "id": "lora-display-name",
+              "name": "loraDisplayName",
+              "type": "string",
+              "value": "={{ $json.loraDisplayName }}"
+            },
+            {
+              "id": "lora-normalized-name",
+              "name": "loraNormalizedName",
+              "type": "string",
+              "value": "={{ $json.loraNormalizedName }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "85cc4504-b6dd-4ca2-983d-4613ca6ad1d1",
+      "name": "Prepare fal.ai Training Params",
+      "type": "n8n-nodes-base.set",
+      "position": [
+        -26800,
+        8976
+      ],
+      "typeVersion": 3.4
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chatId }}",
+        "text": "=📤 **ZIP created and uploaded to fal.ai storage**\n\n🚀 Starting LoRA training...\n⏱️ This typically takes 5-15 minutes.\n\nTrigger word: `{{ $json.triggerWord }}`",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "Markdown"
+        }
+      },
+      "id": "d99f0bae-0f2f-4f22-a7e9-156ec16eac11",
+      "name": "Notify Training Started",
+      "type": "n8n-nodes-base.telegram",
+      "position": [
+        -26576,
+        8976
+      ],
+      "typeVersion": 1.2,
+      "webhookId": "f8ef146a-a1f3-4baf-a425-3dc7d98a6cc5",
+      "credentials": {
+        "telegramApi": {
+          "id": "KaKxD7TG9aN3fuUI",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://queue.fal.run/fal-ai/flux-lora-fast-training?fal_webhook={{ encodeURIComponent('https://titef.app.n8n.cloud/webhook/flux-lora-training-complete?chatId=' + $('Prepare fal.ai Training Params').first().json.chatId + '&triggerWord=' + encodeURIComponent($('Prepare fal.ai Training Params').first().json.triggerWord) + '&loraDisplayName=' + encodeURIComponent($('Prepare fal.ai Training Params').first().json.loraDisplayName) + '&loraNormalizedName=' + encodeURIComponent($('Prepare fal.ai Training Params').first().json.loraNormalizedName)) }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"images_data_url\": \"{{ $('Prepare fal.ai Training Params').first().json.zipUrl }}\",\n  \"trigger_word\": \"{{ $('Prepare fal.ai Training Params').first().json.triggerWord }}\",\n  \"steps\": 1000,\n  \"learning_rate\": 0.0004,\n  \"rank\": 32,\n  \"caption_prefix\": \"A photo of {{ $('Prepare fal.ai Training Params').first().json.triggerWord }}, a car, \",\n  \"create_masks\": true,\n  \"is_style\": false\n}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "b842773f-1d4c-40ae-9495-e861c2fb3fc9",
+      "name": "Start fal.ai LoRA Training",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [
+        -26352,
+        8976
+      ],
+      "typeVersion": 4.2,
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "JH3dW3uE1daPxxY9",
+          "name": "Fal AI Header Auth account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "request-id",
+              "name": "requestId",
+              "type": "string",
+              "value": "={{ $json.request_id }}"
+            },
+            {
+              "id": "status-url",
+              "name": "statusUrl",
+              "type": "string",
+              "value": "=https://queue.fal.run/fal-ai/flux-lora-fast-training/requests/{{ $json.request_id }}/status"
+            },
+            {
+              "id": "result-url",
+              "name": "resultUrl",
+              "type": "string",
+              "value": "=https://queue.fal.run/fal-ai/flux-lora-fast-training/requests/{{ $json.request_id }}"
+            },
+            {
+              "id": "chat-id-passthrough",
+              "name": "chatId",
+              "type": "string",
+              "value": "={{ $('Prepare fal.ai Training Params').item.json.chatId }}"
+            },
+            {
+              "id": "trigger-word-passthrough",
+              "name": "triggerWord",
+              "type": "string",
+              "value": "={{ $('Prepare fal.ai Training Params').item.json.triggerWord }}"
+            },
+            {
+              "id": "lora-display-name-passthrough",
+              "name": "loraDisplayName",
+              "type": "string",
+              "value": "={{ $('Prepare fal.ai Training Params').item.json.loraDisplayName }}"
+            },
+            {
+              "id": "lora-normalized-name-passthrough",
+              "name": "loraNormalizedName",
+              "type": "string",
+              "value": "={{ $('Prepare fal.ai Training Params').item.json.loraNormalizedName }}"
+            },
+            {
+              "id": "poll-count",
+              "name": "pollCount",
+              "type": "number",
+              "value": 0
+            },
+            {
+              "id": "max-polls",
+              "name": "maxPolls",
+              "type": "number",
+              "value": 60
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "e9dd83d3-a3b3-4947-a939-0a8eaae9e642",
+      "name": "Set Training Job Info",
+      "type": "n8n-nodes-base.set",
+      "position": [
+        -26128,
+        8976
+      ],
+      "typeVersion": 3.4
+    },
+    {
+      "parameters": {
+        "amount": 30
+      },
+      "id": "2566b000-bbf7-49e1-9818-b50387f215be",
+      "name": "Wait 30s for Training",
+      "type": "n8n-nodes-base.wait",
+      "position": [
+        -25904,
+        8976
+      ],
+      "webhookId": "fal-training-poll-wait",
+      "typeVersion": 1.1
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.statusUrl }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "7fe4a76a-0deb-4953-9b9f-e6a23bb07ff9",
+      "name": "Check fal.ai Training Status",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [
+        -25680,
+        8888
+      ],
+      "typeVersion": 4.2,
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "JH3dW3uE1daPxxY9",
+          "name": "Fal AI Header Auth account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "dataType": "string",
+        "value1": "={{ $json.status }}",
+        "rules": {
+          "rules": [
+            {
+              "value2": "COMPLETED"
+            },
+            {
+              "value2": "FAILED"
+            },
+            {
+              "value2": "IN_QUEUE"
+            },
+            {
+              "value2": "IN_PROGRESS"
+            }
+          ]
+        },
+        "fallbackOutput": 3
+      },
+      "id": "b8ed2a6b-31d0-498a-8a61-caa4ee7fba34",
+      "name": "Training Status Check",
+      "type": "n8n-nodes-base.switch",
+      "position": [
+        -25456,
+        8856
+      ],
+      "typeVersion": 2
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "increment-poll",
+              "name": "pollCount",
+              "type": "number",
+              "value": "={{ $('Set Training Job Info').item.json.pollCount + 1 }}"
+            },
+            {
+              "id": "status-url-passthrough",
+              "name": "statusUrl",
+              "type": "string",
+              "value": "={{ $('Set Training Job Info').item.json.statusUrl }}"
+            },
+            {
+              "id": "result-url-passthrough",
+              "name": "resultUrl",
+              "type": "string",
+              "value": "={{ $('Set Training Job Info').item.json.resultUrl }}"
+            },
+            {
+              "id": "chat-id-loop",
+              "name": "chatId",
+              "type": "string",
+              "value": "={{ $('Set Training Job Info').item.json.chatId }}"
+            },
+            {
+              "id": "trigger-word-loop",
+              "name": "triggerWord",
+              "type": "string",
+              "value": "={{ $('Set Training Job Info').item.json.triggerWord }}"
+            },
+            {
+              "id": "max-polls-loop",
+              "name": "maxPolls",
+              "type": "number",
+              "value": "={{ $('Set Training Job Info').item.json.maxPolls }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "a41710b9-ea4b-4e1a-be8a-b596655dbef3",
+      "name": "Increment Poll Counter",
+      "type": "n8n-nodes-base.set",
+      "position": [
+        -25232,
+        9072
+      ],
+      "typeVersion": 3.4
+    },
+    {
+      "parameters": {
+        "url": "={{ $('Set Training Job Info').item.json.resultUrl }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "1dde39d5-2784-49d4-81c0-d9927a374311",
+      "name": "Get Training Result",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [
+        -25232,
+        8688
+      ],
+      "typeVersion": 4.2,
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "JH3dW3uE1daPxxY9",
+          "name": "Fal AI Header Auth account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const result = $input.first().json;\nconst jobInfo = $('Set Training Job Info').first().json;\nconst chatId = jobInfo.chatId;\nconst triggerWord = jobInfo.triggerWord;\nconst loraDisplayName = jobInfo.loraDisplayName || 'My Car';\nconst loraNormalizedName = jobInfo.loraNormalizedName || 'my_car';\n\nconst loraUrl = result.diffusers_lora_file?.url || result.config_file?.url || null;\n\nif (!loraUrl) {\n  throw new Error('No LoRA file URL found in training result');\n}\n\nconst loraFileName = `${triggerWord}_flux_lora.safetensors`;\n\nreturn [{\n  json: {\n    chatId,\n    triggerWord,\n    loraUrl,\n    loraFileName,\n    loraDisplayName,\n    loraNormalizedName,\n    trainedAt: new Date().toISOString(),\n    trainingResult: result\n  }\n}];"
+      },
+      "id": "91eeb957-83f5-4db9-8f0b-735e5cfc2d42",
+      "name": "Extract LoRA URL",
+      "type": "n8n-nodes-base.code",
+      "position": [
+        -25008,
+        8688
+      ],
+      "typeVersion": 2
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chatId }}",
+        "text": "=✅ **LoRA Training Complete!**\n\n🚗 **{{ $json.loraDisplayName }}** is ready!\n📁 File: `{{ $json.loraFileName }}`\n🎯 Trigger word: `{{ $json.triggerWord }}`\n\n🎬 You can now create videos!\nType: `animate video driving fast`",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "Markdown"
+        }
+      },
+      "id": "c0c2a3f5-ba6c-4184-9ba1-4786e3f722bf",
+      "name": "Send Training Success",
+      "type": "n8n-nodes-base.telegram",
+      "position": [
+        -24784,
+        8688
+      ],
+      "typeVersion": 1.2,
+      "webhookId": "fdf28b6a-7cfa-4617-8eed-2dfbe5b6ebff",
+      "credentials": {
+        "telegramApi": {
+          "id": "KaKxD7TG9aN3fuUI",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://titef.app.n8n.cloud/webhook/lora-training-callback",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"success\": true,\n  \"chatId\": \"{{ $json.chatId }}\",\n  \"loraUrl\": \"{{ $json.loraUrl }}\",\n  \"triggerWord\": \"{{ $json.triggerWord }}\",\n  \"displayName\": \"{{ $json.loraDisplayName }}\",\n  \"normalizedName\": \"{{ $json.loraNormalizedName }}\"\n}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "47bf93a5-9fea-4345-99e0-f5971edf2453",
+      "name": "Callback to Master Controller",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [
+        -24560,
+        8688
+      ],
+      "typeVersion": 4.2,
+      "retryOnFail": true,
+      "maxTries": 3
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ success: true, lora_url: $json.loraUrl, trigger_word: $json.triggerWord }) }}",
+        "options": {}
+      },
+      "id": "bb569d07-6719-414b-ad6d-b8ce0c6ad944",
+      "name": "Respond Webhook (Training Success)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "position": [
+        -29712,
+        10024
+      ],
+      "typeVersion": 1.1
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Set Training Job Info').item.json.chatId }}",
+        "text": "=❌ **LoRA Training Failed**\n\nPlease try again with different images.\n\nError: {{ $json.error || 'Unknown error' }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "Markdown"
+        }
+      },
+      "id": "88530b14-36f5-4f82-96bd-9d9105d55c6a",
+      "name": "Send Training Failed",
+      "type": "n8n-nodes-base.telegram",
+      "position": [
+        -25232,
+        8880
+      ],
+      "typeVersion": 1.2,
+      "webhookId": "202a7ebe-1a99-49d1-8b09-d1a045d72d7a",
+      "credentials": {
+        "telegramApi": {
+          "id": "KaKxD7TG9aN3fuUI",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Set Training Job Info').item.json.chatId }}",
+        "text": "⏱️ **Training Timeout**\n\nThe training is taking longer than expected.\nPlease check back later.",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "Markdown"
+        }
+      },
+      "id": "1f1ba4d2-c008-46c4-8bcb-ecc716d76e0f",
+      "name": "Send Training Timeout",
+      "type": "n8n-nodes-base.telegram",
+      "position": [
+        -29712,
+        10696
+      ],
+      "typeVersion": 1.2,
+      "webhookId": "061636b8-7cd2-4d63-9f9e-b5ea5aec51e9",
+      "credentials": {
+        "telegramApi": {
+          "id": "KaKxD7TG9aN3fuUI",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const data = $input.first().json;\nconst prompt = String(data.prompt || '').trim();\nreturn [{ json: { ...data, prompt, hasPrompt: prompt.length > 0 } }];"
+      },
+      "id": "d82d2c22-22b5-421a-8d5a-6942047b7506",
+      "name": "Validate Prompt",
+      "type": "n8n-nodes-base.code",
+      "position": [
+        -28592,
+        9576
+      ],
+      "typeVersion": 2
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "version": 2,
+            "leftValue": "",
+            "caseSensitive": true,
+            "typeValidation": "loose"
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "check-has-prompt",
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              },
+              "leftValue": "={{ $json.hasPrompt }}",
+              "rightValue": ""
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "validate-prompt-router-001",
+      "name": "Has Prompt?",
+      "type": "n8n-nodes-base.if",
+      "position": [
+        -28368,
+        9576
+      ],
+      "typeVersion": 2.2
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chatId }}",
+        "text": "=❌ **No prompt provided!**\n\nPlease include a prompt after the command.\n\nExample: `generate image A red Tesla parked on a beach at sunset`",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "Markdown"
+        }
+      },
+      "id": "3050e014-1469-4f08-ad24-9dc00bbdd177",
+      "name": "Send Prompt Error",
+      "type": "n8n-nodes-base.telegram",
+      "position": [
+        -28368,
+        9576
+      ],
+      "typeVersion": 1.2,
+      "webhookId": "2aeb8077-7339-4162-8745-83ed404b65ce",
+      "credentials": {
+        "telegramApi": {
+          "id": "KaKxD7TG9aN3fuUI",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "1Sf6dnsVZF2cocirmQTevErOEGLkzcFER2IxjjQLuQg0"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "loras_sheet_template"
+        },
+        "options": {}
+      },
+      "id": "f1a2b3c4-d5e6-f7a8-b9c0-d1e2f3a4b5c6",
+      "name": "Fetch LoRAs from Sheet",
+      "type": "n8n-nodes-base.googleSheets",
+      "position": [
+        -28368,
+        9384
+      ],
+      "typeVersion": 4.5,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "JV3KaCeidApffn3B",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const prev = $('Validate Prompt').first().json;\nconst chatId = prev.chatId;\nconst prompt = prev.prompt;\nconst loraUrl = prev.loraUrl || '';\nconst triggerWord = prev.triggerWord || '';\nconst hasLora = prev.hasTrainedLora === true || (loraUrl && loraUrl.length > 0);\n\nconst rawName = hasLora ? (triggerWord || 'My Car') : '';\nconst loraDisplayName = rawName.replace(/_/g, ' ');\n\nreturn [{\n  json: {\n    chatId,\n    prompt,\n    hasLora,\n    triggerWord: hasLora ? triggerWord : '',\n    loraUrl: hasLora ? loraUrl : '',\n    loraDisplayName\n  }\n}];"
+      },
+      "id": "g2b3c4d5-e6f7-a8b9-c0d1-e2f3a4b5c6d7",
+      "name": "Set Generation Params",
+      "type": "n8n-nodes-base.code",
+      "position": [
+        -28144,
+        9384
+      ],
+      "typeVersion": 2
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chatId }}",
+        "text": "=🎨 Starting image generation...\n\nPrompt: {{ $json.prompt }}\n{{ $json.hasLora ? '🎯 Using LoRA: ' + $json.loraDisplayName : '⚠️ No LoRA found - generating without custom model' }}\n\n⏳ Please wait 30-60 seconds.",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "id": "0d5956e3-9d1d-4051-9f68-365d355ef9ab",
+      "name": "Send Generation Started",
+      "type": "n8n-nodes-base.telegram",
+      "position": [
+        -28144,
+        9384
+      ],
+      "typeVersion": 1.2,
+      "webhookId": "a2bb64f0-e8fb-4219-8a7a-9ecc40a95e2b",
+      "credentials": {
+        "telegramApi": {
+          "id": "KaKxD7TG9aN3fuUI",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://fal.run/fal-ai/flux-lora",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"prompt\": \"{{ $('Set Generation Params').first().json.hasLora ? $('Set Generation Params').first().json.triggerWord + ', ' : '' }}{{ $('Set Generation Params').first().json.prompt }}, photorealistic, cinematic natural lighting\",\n  \"negative_prompt\": \"text, watermark, logo, blurry, deformed, distorted, low quality, cartoon, anime, illustration, painting, ugly, CGI render, 3D render, oversaturated, plastic look, cropped, partial car, cut off\",\n  \"image_size\": {\n    \"width\": 1080,\n    \"height\": 1920\n  },\n  \"num_images\": 1,\n  \"guidance_scale\": 3.5,\n  \"num_inference_steps\": 40,\n  \"enable_safety_checker\": false{{ $('Set Generation Params').first().json.hasLora ? ',\\n  \"loras\": [{\\n    \"path\": \"' + $('Set Generation Params').first().json.loraUrl + '\",\\n    \"scale\": 1.0\\n  }]' : '' }}\n}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "h3c4d5e6-f7a8-b9c0-d1e2-f3a4b5c6d7e8",
+      "name": "Generate Image via Fal.ai",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [
+        -27920,
+        9384
+      ],
+      "typeVersion": 4.2,
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "JH3dW3uE1daPxxY9",
+          "name": "Fal AI Header Auth account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const result = $input.first().json;\nconst genParams = $('Set Generation Params').first().json;\n\nconst imageUrl = result.images?.[0]?.url || null;\n\nif (!imageUrl) {\n  throw new Error('No image URL found in fal.ai response: ' + JSON.stringify(result));\n}\n\nreturn [{\n  json: {\n    chatId: genParams.chatId,\n    imageUrl,\n    prompt: genParams.prompt,\n    hasLora: genParams.hasLora,\n    loraDisplayName: genParams.loraDisplayName || ''\n  }\n}];"
+      },
+      "id": "i4d5e6f7-a8b9-c0d1-e2f3-a4b5c6d7e8f9",
+      "name": "Extract Generated Image URL",
+      "type": "n8n-nodes-base.code",
+      "position": [
+        -27696,
+        9384
+      ],
+      "typeVersion": 2
+    },
+    {
+      "parameters": {
+        "operation": "sendPhoto",
+        "chatId": "={{ $json.chatId }}",
+        "file": "={{ $json.imageUrl }}",
+        "additionalFields": {
+          "caption": "=🖼️ **Generated Image**{{ $json.hasLora ? ' (using ' + $json.loraDisplayName + ' LoRA)' : '' }}\n\nPrompt: {{ $json.prompt }}",
+          "parse_mode": "Markdown"
+        }
+      },
+      "id": "bf744e17-6605-4a00-a4b3-6edc15cb6166",
+      "name": "Send Generated Image",
+      "type": "n8n-nodes-base.telegram",
+      "position": [
+        -27472,
+        9384
+      ],
+      "typeVersion": 1.2,
+      "webhookId": "2abbdf27-e2d2-445b-bef2-a66f22d48ae2",
+      "credentials": {
+        "telegramApi": {
+          "id": "KaKxD7TG9aN3fuUI",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ success: true, message: 'Image generated and sent to Telegram' }) }}",
+        "options": {}
+      },
+      "id": "bac5727d-60fd-4c17-9164-852c1c52d098",
+      "name": "Respond Webhook (Image Success)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "position": [
+        -25456,
+        9384
+      ],
+      "typeVersion": 1.1
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Set Generation Params').item.json.chatId }}",
+        "text": "❌ **Generation Failed**\n\nPlease try again with a different prompt.",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "Markdown"
+        }
+      },
+      "id": "ef4b5084-a6db-4694-bd97-4adf48d95c68",
+      "name": "Send Generation Error",
+      "type": "n8n-nodes-base.telegram",
+      "position": [
+        -29712,
+        10472
+      ],
+      "typeVersion": 1.2,
+      "webhookId": "4bcc584f-8a75-4b7d-a498-bd8b6650cfb2",
+      "credentials": {
+        "telegramApi": {
+          "id": "KaKxD7TG9aN3fuUI",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{ $json.photosFromDrive }}",
+              "value2": true
+            }
+          ]
+        }
+      },
+      "id": "171465a4-3d57-4759-9ce0-2f2abfc1e0bc",
+      "name": "Photos From Drive?",
+      "type": "n8n-nodes-base.if",
+      "position": [
+        -29712,
+        9800
+      ],
+      "typeVersion": 1,
+      "disabled": true
+    },
+    {
+      "parameters": {
+        "operation": "list",
+        "useQueryString": true,
+        "queryString": "='1f6n38DEqWs3oNIxzYplwU6ZZjR4ZbU2i' in parents and mimeType contains 'image/'",
+        "options": {}
+      },
+      "id": "e49ecc9a-3e5f-43e8-ae0e-c3af51aa3d41",
+      "name": "List Drive Photos",
+      "type": "n8n-nodes-base.googleDrive",
+      "position": [
+        -28144,
+        8976
+      ],
+      "typeVersion": 2,
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "eX2NtkPNIgi0votl",
+          "name": "Google Drive account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "download",
+        "fileId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $json.id }}"
+        },
+        "options": {
+          "fileName": "={{ $json.name }}"
+        }
+      },
+      "id": "7aa8010f-7695-48e4-95c2-eb4d3b9c582f",
+      "name": "Download Drive Photos",
+      "type": "n8n-nodes-base.googleDrive",
+      "position": [
+        -27920,
+        8976
+      ],
+      "typeVersion": 3,
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "eX2NtkPNIgi0votl",
+          "name": "Google Drive account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Merge all binary items into ONE item with multiple binary fields\n// Each binary gets a unique field name: file_0, file_1, etc.\nconst items = $input.all();\nconst combinedBinary = {};\nconst fieldNames = [];\n\nfor (let i = 0; i < items.length; i++) {\n  const item = items[i];\n  if (item.binary && item.binary.data) {\n    const fieldName = `file_${i}`;\n    combinedBinary[fieldName] = item.binary.data;\n    fieldNames.push(fieldName);\n  }\n}\n\nif (fieldNames.length === 0) {\n  throw new Error('No binary images found to compress');\n}\n\n// Return ONE item with all binaries and the field list for Compression node\n// Note: NO SPACES after commas - n8n requires comma-separated without spaces\nreturn [{\n  json: { \n    fileCount: fieldNames.length,\n    binaryFields: fieldNames.join(',')\n  },\n  binary: combinedBinary\n}];"
+      },
+      "id": "c12d9294-b869-4a4b-a112-1655816e3626",
+      "name": "Merge Binaries",
+      "type": "n8n-nodes-base.code",
+      "position": [
+        -27696,
+        8976
+      ],
+      "typeVersion": 2
+    },
+    {
+      "parameters": {
+        "operation": "compress",
+        "binaryPropertyName": "={{ $json.binaryFields }}",
+        "fileName": "lora_training_images.zip"
+      },
+      "id": "2d999321-3dc4-48e9-a6d1-8d0f1c829082",
+      "name": "Create ZIP from Images",
+      "type": "n8n-nodes-base.compression",
+      "position": [
+        -27472,
+        8976
+      ],
+      "typeVersion": 1.1
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "1Sf6dnsVZF2cocirmQTevErOEGLkzcFER2IxjjQLuQg0"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "loras_sheet_template"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "chatId": "={{ $json.chatId }}",
+            "normalizedName": "={{ $json.loraNormalizedName }}",
+            "displayName": "={{ $json.loraDisplayName }}",
+            "loraUrl": "={{ $json.loraUrl }}",
+            "triggerWord": "={{ $json.triggerWord }}",
+            "trainedAt": "={{ $json.trainedAt || new Date().toISOString() }}"
+          },
+          "schema": [
+            {"id": "chatId", "displayName": "chatId", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": true},
+            {"id": "normalizedName", "displayName": "normalizedName", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": true},
+            {"id": "displayName", "displayName": "displayName", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": true},
+            {"id": "loraUrl", "displayName": "loraUrl", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": true},
+            {"id": "triggerWord", "displayName": "triggerWord", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": true},
+            {"id": "trainedAt", "displayName": "trainedAt", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": true}
+          ]
+        },
+        "options": {}
+      },
+      "id": "save-lora-to-sheet-flux-001",
+      "name": "Save LoRA to Sheet",
+      "type": "n8n-nodes-base.googleSheets",
+      "position": [
+        -24784,
+        8976
+      ],
+      "typeVersion": 4.5,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "JV3KaCeidApffn3B",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://catbox.moe/user/api.php",
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "reqtype",
+              "value": "fileupload"
+            },
+            {
+              "parameterType": "formBinaryData",
+              "name": "fileToUpload",
+              "inputDataFieldName": "data"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "text"
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        -27248,
+        8976
+      ],
+      "id": "7f8d62f0-3749-43f6-8982-0e9e92ab3f87",
+      "name": "Upload ZIP to catbox.moe"
+    }
+  ],
+  "connections": {
+    "Webhook Trigger": {
+      "main": [
+        [
+          {
+            "node": "Parse Webhook Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Telegram Trigger": {
+      "main": [
+        [
+          {
+            "node": "Parse Telegram Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Webhook Input": {
+      "main": [
+        [
+          {
+            "node": "Respond Immediately (Ack)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Telegram Message": {
+      "main": [
+        [
+          {
+            "node": "Route Command",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Respond Immediately (Ack)": {
+      "main": [
+        [
+          {
+            "node": "Route Command",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route Command": {
+      "main": [
+        [
+          {
+            "node": "Validate Photo Count (5-20)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Validate Prompt",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send Help Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Photo Count (5-20)": {
+      "main": [
+        [
+          {
+            "node": "Send Training Started",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send Photo Validation Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Training Started": {
+      "main": [
+        [
+          {
+            "node": "List Drive Photos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Photo IDs": {
+      "main": [
+        [
+          {
+            "node": "Get Telegram File Path",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Telegram File Path": {
+      "main": [
+        [
+          {
+            "node": "Download Telegram Photo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Download Telegram Photo": {
+      "main": [
+        [
+          {
+            "node": "Collect Downloaded Photos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get ZIP URL": {
+      "main": [
+        [
+          {
+            "node": "Prepare fal.ai Training Params",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare fal.ai Training Params": {
+      "main": [
+        [
+          {
+            "node": "Notify Training Started",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notify Training Started": {
+      "main": [
+        [
+          {
+            "node": "Start fal.ai LoRA Training",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Start fal.ai LoRA Training": {
+      "main": [
+        []
+      ]
+    },
+    "Set Training Job Info": {
+      "main": [
+        [
+          {
+            "node": "Wait 30s for Training",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait 30s for Training": {
+      "main": [
+        [
+          {
+            "node": "Check fal.ai Training Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check fal.ai Training Status": {
+      "main": [
+        [
+          {
+            "node": "Training Status Check",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Training Status Check": {
+      "main": [
+        [
+          {
+            "node": "Get Training Result",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send Training Failed",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Increment Poll Counter",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Increment Poll Counter",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Increment Poll Counter": {
+      "main": [
+        [
+          {
+            "node": "Wait 30s for Training",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Training Result": {
+      "main": [
+        [
+          {
+            "node": "Extract LoRA URL",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract LoRA URL": {
+      "main": [
+        [
+          {
+            "node": "Send Training Success",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Save LoRA to Sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Training Success": {
+      "main": [
+        [
+          {
+            "node": "Callback to Master Controller",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Prompt": {
+      "main": [
+        [
+          {
+            "node": "Has Prompt?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has Prompt?": {
+      "main": [
+        [
+          {
+            "node": "Set Generation Params",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send Prompt Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set Generation Params": {
+      "main": [
+        [
+          {
+            "node": "Generate Image via Fal.ai",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Image via Fal.ai": {
+      "main": [
+        [
+          {
+            "node": "Extract Generated Image URL",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Generated Image URL": {
+      "main": [
+        [
+          {
+            "node": "Send Generated Image",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Generated Image": {
+      "main": [
+        [
+          {
+            "node": "Respond Webhook (Image Success)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "List Drive Photos": {
+      "main": [
+        [
+          {
+            "node": "Download Drive Photos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Download Drive Photos": {
+      "main": [
+        [
+          {
+            "node": "Merge Binaries",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge Binaries": {
+      "main": [
+        [
+          {
+            "node": "Create ZIP from Images",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create ZIP from Images": {
+      "main": [
+        [
+          {
+            "node": "Upload ZIP to catbox.moe",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Upload ZIP to catbox.moe": {
+      "main": [
+        [
+          {
+            "node": "Get ZIP URL",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fal.ai Training Callback": {
+      "main": [
+        [
+          {
+            "node": "Process Training Callback",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Process Training Callback": {
+      "main": [
+        [
+          {
+            "node": "Training Callback Success?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Training Callback Success?": {
+      "main": [
+        [
+          {
+            "node": "Send Callback Training Success",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Save LoRA to Sheet (Callback)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send Callback Training Failed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "f7a0a542fa46301c636edeaf16ebb29121ab8f76e872169d190b280457bef485"
+  }
+}
